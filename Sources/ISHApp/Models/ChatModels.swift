@@ -35,7 +35,25 @@ struct ToolResult: Codable, Hashable, Sendable {
     var isError: Bool
 }
 
-/// 单条消息。branchID 用于「重新生成」时把旧回复保留在另一分支，实现分支式历史。
+/// 随用户消息发送的图片附件。以原始字节持久化，请求时按协议编码为 base64。
+struct ImageAttachment: Codable, Hashable, Sendable, Identifiable {
+    var id: UUID
+    /// 如 image/jpeg、image/png，供两种协议声明 media_type。
+    var mimeType: String
+    var data: Data
+
+    init(id: UUID = UUID(), mimeType: String, data: Data) {
+        self.id = id
+        self.mimeType = mimeType
+        self.data = data
+    }
+
+    /// base64 字符串，构造多模态请求体时使用。
+    var base64: String { data.base64EncodedString() }
+}
+
+/// 单条消息。branchID 用于「重新生成」时把不同回复区分为不同分支。
+/// replyToID 记录 assistant 回复的是哪条用户消息，用于聚合分支、切换展示。
 /// toolCalls 仅 assistant 使用；toolCallID/toolName 仅 tool 消息使用。
 /// 新增字段均为 Optional，旧数据（旧导出文件 / 旧 store）解码时自动为 nil，向后兼容。
 struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
@@ -44,9 +62,11 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var content: String
     var createdAt: Date
     var branchID: UUID
+    var replyToID: UUID?
     var toolCalls: [ToolCall]?
     var toolCallID: String?
     var toolName: String?
+    var imageAttachments: [ImageAttachment]?
 
     init(
         id: UUID = UUID(),
@@ -54,18 +74,22 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         content: String,
         createdAt: Date = Date(),
         branchID: UUID = UUID(),
+        replyToID: UUID? = nil,
         toolCalls: [ToolCall]? = nil,
         toolCallID: String? = nil,
-        toolName: String? = nil
+        toolName: String? = nil,
+        imageAttachments: [ImageAttachment]? = nil
     ) {
         self.id = id
         self.role = role
         self.content = content
         self.createdAt = createdAt
         self.branchID = branchID
+        self.replyToID = replyToID
         self.toolCalls = toolCalls
         self.toolCallID = toolCallID
         self.toolName = toolName
+        self.imageAttachments = imageAttachments
     }
 }
 

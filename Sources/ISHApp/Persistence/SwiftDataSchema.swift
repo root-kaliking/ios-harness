@@ -53,9 +53,13 @@ final class MessageEntity {
     var content: String
     var createdAt: Date
     var branchID: UUID
-    var toolCallsData: Data
+    var toolCallsData: Data = Data()
     var toolCallID: String?
     var toolName: String?
+    /// assistant 回复的用户消息 id，用于分支聚合与切换。
+    var replyToID: UUID?
+    /// 图片附件（JSON 编码的 [ImageAttachment]），随用户消息持久化。
+    var imagesData: Data = Data()
     var session: SessionEntity?
 
     init(
@@ -67,6 +71,8 @@ final class MessageEntity {
         toolCallsData: Data = Data(),
         toolCallID: String? = nil,
         toolName: String? = nil,
+        replyToID: UUID? = nil,
+        imagesData: Data = Data(),
         session: SessionEntity? = nil
     ) {
         self.id = id
@@ -77,6 +83,8 @@ final class MessageEntity {
         self.toolCallsData = toolCallsData
         self.toolCallID = toolCallID
         self.toolName = toolName
+        self.replyToID = replyToID
+        self.imagesData = imagesData
         self.session = session
     }
 
@@ -92,6 +100,15 @@ final class MessageEntity {
             return calls
         }
         set { toolCallsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
+
+    var imageAttachments: [ImageAttachment]? {
+        get {
+            guard !imagesData.isEmpty,
+                  let items = try? JSONDecoder().decode([ImageAttachment].self, from: imagesData) else { return nil }
+            return items
+        }
+        set { imagesData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
 }
 

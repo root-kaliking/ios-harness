@@ -35,12 +35,17 @@
 │   ├── Services/                 # 网络、密钥与工具执行
 │   │   ├── APIError.swift        # 统一错误类型
 │   │   ├── SSEParser.swift       # 原生 SSE 解析器（零依赖）
-│   │   ├── LLMProvider.swift     # OpenAI / Anthropic 双协议适配（含 tool_calls 解析）
+│   │   ├── LLMProvider.swift     # OpenAI / Anthropic 双协议适配（含 tool_calls 解析与多模态）
 │   │   ├── ChatService.swift     # URLSession 流式请求 + 取消
 │   │   ├── ToolExecutor.swift    # 工具执行器：本地内置工具 + 远程 HTTP 调度
+│   │   ├── CacheManager.swift    # 缓存统计与清理
 │   │   └── KeychainStore.swift   # Keychain 密钥存储
+│   ├── Components/               # 可复用视图组件
+│   │   ├── CodeBlockView.swift   # 代码块：语言标签 + 一键复制
+│   │   ├── ImagePasteSupport.swift # 图片压缩为附件
+│   │   └── ViewModifiers.swift   # SwiftUI 兼容包装
 │   ├── ViewModels/
-│   │   └── ChatViewModel.swift   # 流式追加 / 停止 / 撤销 / 分支重生成
+│   │   └── ChatViewModel.swift   # 流式追加 / 停止 / 撤销 / 分支重生成与切换
 │   └── Views/                    # 8 个页面
 │       ├── LaunchView.swift      # 启动页
 │       ├── SessionListView.swift # 会话列表
@@ -71,8 +76,8 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 2. ✅ 对话流式接口：原生 SSE 流式、双协议、停止生成、撤销、分支重生成、Keychain
 3. ✅ 会话持久化 + 导入导出：双轨存储、VersionedSchema/迁移计划、会话增删改查归档、版本化 JSON 导入导出
 4. ✅ 模型配置增强：多预设增删改切、超时、自定义请求头、密钥引用
-5. ✅ 工具调用 + 远程调度（当前）：function calling 解析、多轮执行闭环、本地内置工具、远程 HTTP 调度、风险提示
-6. 其他附属功能：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
+5. ✅ 工具调用 + 远程调度：function calling 解析、多轮执行闭环、本地内置工具、远程 HTTP 调度、风险提示
+6. ✅ 其他附属功能（当前）：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
 
 ## 持久化说明
 
@@ -97,6 +102,14 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 - **远程调度**：在工具编辑页把来源设为「远程调度」，填写 endpoint（仅 http/https）、方法、请求头、超时。请求体为 `{"arguments": …}`，GET 时参数附加到 URL query；响应优先按 JSON 原文回传给模型（截断 16KB）。
 - **风险提示**：远程工具会向外部主机发起请求并携带模型生成的参数。工具列表页与详情页均有显著警告，执行结果在对话中可审阅。请仅配置可信主机，切勿指向可执行任意命令的公开服务。
 - **开关生效**：只有「启用」的工具才会加入 `tools` 声明；关闭的工具不会暴露给模型。
+
+## 会话增强说明
+
+- **代码块复制**：通过 MarkdownUI 的 `markdownBlockStyle(\.codeBlock)` 自定义渲染，代码块顶部显示语言标签与「复制」按钮，复制内容为原始代码文本。
+- **图片消息**：输入栏左侧的图片按钮从系统剪贴板读取图片，按长边 1280、JPEG 0.72 压缩后作为附件发送，可预览与逐张移除。请求时 OpenAI 用 `image_url` 内嵌 data URI，Anthropic 用 `image` + base64 source；气泡中显示缩略图。
+- **分支切换**：每条 assistant 回复记录 `replyToID` 归属到具体用户消息。重新生成不会删除旧回复，而是新增一条分支；气泡下方显示 `1/N` 切换器。请求上下文只包含当前选中的分支，避免多分支内容重复进入模型。
+- **批量操作**：会话列表菜单进入选择模式，支持全选、批量归档/取消归档、批量删除（二次确认）。
+- **清除缓存**：设置页显示缓存占用，可清除 `URLCache` 网络缓存与临时导出文件，不触碰会话、模型配置与 Keychain。
 
 ## 许可证
 

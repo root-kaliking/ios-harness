@@ -164,7 +164,7 @@ struct OpenAICompatibleProvider: LLMProvider {
             result.append(["role": "system", "content": systemPrompt])
         }
         for message in messages where message.role != .system {
-            result.append(message.protocolPayload)
+            result.append(message.openAIPayload)
         }
         return result
     }
@@ -293,7 +293,7 @@ struct AnthropicMessagesProvider: LLMProvider {
         messages.compactMap { message in
             switch message.role {
             case .user, .assistant:
-                return message.protocolPayload
+                return message.anthropicPayload
             case .tool:
                 return [
                     "role": "user",
@@ -336,9 +336,10 @@ struct AnthropicMessagesProvider: LLMProvider {
 
 // MARK: - 公共工具
 
-/// 消息 → 协议请求体。assistant 带 tool_calls 时输出对应协议的调用数组。
+/// 消息 → 协议请求体。各协议分别构造，覆盖文本、图片与工具调用。
 private extension ChatMessage {
-    var protocolPayload: [String: Any] {
+    /// OpenAI /v1/chat/completions 风格。
+    var openAIPayload: [String: Any] {
         switch role {
         case .tool:
             return [
@@ -358,6 +359,68 @@ private extension ChatMessage {
                 }
             }
             return payload
+        case .user:
+            // 带图片时 content 改为多模态数组，图片用 base64 data URI。
+            if let images = imageAttachments, !images.isEmpty {
+                var parts: [[String: Any]] = []
+                if !content.isEmpty {
+                    parts.append(["type": "text", "text": content])
+                }
+                for image in images {
+                    parts.append([
+                        "type": "image_url",
+                        "image_url": ["url": "data:\(image.mimeType);base64,\(image.base64)"]
+                    ])
+                }
+                return ["role": "user", "content": parts]
+            }
+            return ["role": "user", "content": content]
+        case .system:
+            return ["role": "system", "content": content]
+        }
+    }
+
+    /// Anthropic /v1/messages 风格。assistant 的工具调用必须输出为 tool_use 内容块。
+    var anthropicPayload: [String: Any] {
+        switch role {
+        case .assistant:
+            var blocks: [[String: Any]] = []
+            if !content.isEmpty {
+                blocks.append(["type": "text", "text": content])
+            }
+            if let calls = toolCalls, !calls.isEmpty {
+                for call in calls {
+                    blocks.append([
+                        "type": "tool_use",
+                        "id": call.id,
+                        "name": call.name,
+                        "input": parseJSON(call.arguments)
+                    ])
+                }
+            }
+            if blocks.isEmpty {
+                return ["role": "assistant", "content": content]
+            }
+            return ["role": "assistant", "content": blocks]
+        case .user:
+            if let images = imageAttachments, !images.isEmpty {
+                var blocks: [[String: Any]] = []
+                for image in images {
+                    blocks.append([
+                        "type": "image",
+                        "source": [
+                            "type": "base64",
+                            "media_type": image.mimeType,
+                            "data": image.base64
+                        ]
+                    ])
+                }
+                if !content.isEmpty {
+                    blocks.append(["type": "text", "text": content])
+                }
+                return ["role": "user", "content": blocks]
+            }
+            return ["role": "user", "content": content]
         default:
             return ["role": role.rawValue, "content": content]
         }

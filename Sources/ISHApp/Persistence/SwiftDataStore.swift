@@ -44,9 +44,11 @@ final class SwiftDataStore: SessionStoring {
                         content: $0.content,
                         createdAt: $0.createdAt,
                         branchID: $0.branchID,
+                        replyToID: $0.replyToID,
                         toolCalls: $0.toolCalls,
                         toolCallID: $0.toolCallID,
-                        toolName: $0.toolName
+                        toolName: $0.toolName,
+                        imageAttachments: $0.imageAttachments
                     ) }
                 return ChatSession(
                     id: entity.id,
@@ -100,9 +102,11 @@ final class SwiftDataStore: SessionStoring {
                         branchID: message.branchID,
                         toolCallID: message.toolCallID,
                         toolName: message.toolName,
+                        replyToID: message.replyToID,
                         session: entity
                     )
                     messageEntity.toolCalls = message.toolCalls
+                    messageEntity.imageAttachments = message.imageAttachments
                     context.insert(messageEntity)
                     return messageEntity
                 }

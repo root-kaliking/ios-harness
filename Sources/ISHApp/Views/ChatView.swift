@@ -4,9 +4,11 @@
 //  Copyright (c) 2026 ISH Contributors. MIT License.
 
 import SwiftUI
+import UIKit
 import MarkdownUI
 
-/// 对话详情页：消息气泡、Markdown 渲染、流式打字、撤销/重新生成、自适应输入框。
+/// 对话详情页：消息气泡、Markdown 渲染、代码块复制、图片消息、分支切换、
+/// 流式打字、撤销/重新生成、自适应输入框。
 /// 网络与流式逻辑由 ChatViewModel 驱动，本页只负责展示与交互。
 struct ChatView: View {
     let sessionID: UUID
@@ -14,11 +16,17 @@ struct ChatView: View {
     @EnvironmentObject private var appState: AppState
 
     @State private var inputText = ""
+    @State private var pendingImages: [ImageAttachment] = []
     @State private var showError = false
+    @State private var pasteHint: String?
     @FocusState private var isInputFocused: Bool
 
     /// 只把已启用的工具交给模型，避免把关闭的工具暴露给 function calling。
     private var tools: [ToolDefinition] { appState.tools.filter { $0.isEnabled } }
+
+    private var canSend: Bool {
+        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,17 +72,36 @@ struct ChatView: View {
     private var messageList: some View {
         ScrollView {
             LazyVStack(spacing: 16) {
-                ForEach(viewModel.messages) { message in
-                    MessageBubble(
-                        message: message,
-                        isStreaming: viewModel.isGenerating && viewModel.messages.last?.id == message.id
-                    )
+                ForEach(viewModel.visibleMessages) { message in
+                    messageRow(message)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func messageRow(_ message: ChatMessage) -> some View {
+        let branch = viewModel.branchContext(for: message)
+        let switchAction: ((Int) -> Void)?
+        if let branch = branch {
+            switchAction = { delta in viewModel.switchBranch(from: branch, by: delta) }
+        } else {
+            switchAction = nil
+        }
+        return MessageBubble(
+            message: message,
+            isStreaming: isStreaming(message),
+            branch: branch,
+            onSwitchBranch: switchAction
+        )
+    }
+
+    private func isStreaming(_ message: ChatMessage) -> Bool {
+        guard viewModel.isGenerating, message.role == .assistant else { return false }
+        let lastAssistant = viewModel.messages.last { $0.role == .assistant }
+        return lastAssistant?.id == message.id
     }
 
     /// 工具执行期间的提示条：明确告诉用户正在调用哪个工具（含远程调度风险提示）。
@@ -93,6 +120,17 @@ struct ChatView: View {
 
     private var inputBar: some View {
         VStack(spacing: 8) {
+            if let pasteHint {
+                Text(pasteHint)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if !pendingImages.isEmpty {
+                pendingImageStrip
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(PromptTemplate.builtIns) { template in
@@ -112,7 +150,17 @@ struct ChatView: View {
                 }
             }
 
-            HStack(alignment: .bottom, spacing: 12) {
+            HStack(alignment: .bottom, spacing: 8) {
+                Button {
+                    pasteImageFromClipboard()
+                } label: {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.title3)
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityLabel("从剪贴板粘贴图片")
+                .foregroundStyle(Color.accentColor)
+
                 TextField("输入消息…", text: $inputText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
@@ -139,7 +187,7 @@ struct ChatView: View {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title2)
                     }
-                    .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!canSend)
                     .accessibilityLabel("发送")
                     .frame(minWidth: 44, minHeight: 44)
                 }
@@ -150,10 +198,45 @@ struct ChatView: View {
         .background(Color(uiColor: .systemBackground))
     }
 
+    /// 待发送图片的缩略图条，可单张移除。
+    private var pendingImageStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(pendingImages) { attachment in
+                    ZStack(alignment: .topTrailing) {
+                        if let image = UIImage(data: attachment.data) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        Button {
+                            pendingImages.removeAll { $0.id == attachment.id }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 18))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .black.opacity(0.55))
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("移除图片")
+                    }
+                }
+            }
+            .padding(.top, 6)
+            .padding(.trailing, 6)
+        }
+    }
+
     private func send() {
+        guard canSend else { return }
         let text = inputText
+        let images = pendingImages
         inputText = ""
-        viewModel.send(text, tools: tools)
+        pendingImages = []
+        viewModel.send(text, images: images, tools: tools)
         isInputFocused = false
     }
 
@@ -161,13 +244,28 @@ struct ChatView: View {
         inputText = template.content
         isInputFocused = true
     }
+
+    private func pasteImageFromClipboard() {
+        guard let image = UIPasteboard.general.image,
+              let attachment = ImageAttachment.compressed(from: image) else {
+            pasteHint = "剪贴板中没有图片，请先复制一张图片"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                pasteHint = nil
+            }
+            return
+        }
+        pasteHint = nil
+        pendingImages.append(attachment)
+    }
 }
 
-/// 单条消息气泡。用户消息右对齐填充强调色，AI 消息左对齐用 Markdown 渲染；
-/// tool 消息以系统卡片样式展示工具名与执行结果。
+/// 单条消息气泡。用户消息右对齐填充强调色并展示图片，AI 消息左对齐用 Markdown 渲染；
+/// tool 消息以系统卡片样式展示工具名与执行结果；多分支回复提供 1/N 切换器。
 private struct MessageBubble: View {
     let message: ChatMessage
     let isStreaming: Bool
+    let branch: BranchContext?
+    let onSwitchBranch: ((Int) -> Void)?
 
     var body: some View {
         HStack(alignment: .top) {
@@ -185,7 +283,10 @@ private struct MessageBubble: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    if let branch, branch.count > 1 {
+                        branchSwitcher(branch)
+                    }
                     Text(message.createdAt, style: .time)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -198,6 +299,34 @@ private struct MessageBubble: View {
 
             if message.role != .user { Spacer(minLength: 48) }
         }
+    }
+
+    private func branchSwitcher(_ branch: BranchContext) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                onSwitchBranch?(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .opacity(branch.index == 0 ? 0.25 : 1)
+            }
+            .disabled(branch.index == 0)
+
+            Text("\(branch.index + 1)/\(branch.count)")
+                .monospacedDigit()
+
+            Button {
+                onSwitchBranch?(1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .opacity(branch.index == branch.count - 1 ? 0.25 : 1)
+            }
+            .disabled(branch.index == branch.count - 1)
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("回复分支 \(branch.index + 1) / \(branch.count)")
     }
 
     /// 工具结果卡片。展示工具名、状态与返回内容，供用户审阅远程调度结果。
@@ -243,12 +372,30 @@ private struct MessageBubble: View {
             } else {
                 Markdown(message.content)
                     .markdownTheme(.gitHub)
+                    .markdownBlockStyle(\.codeBlock) { configuration in
+                        ISHCodeBlockView(configuration: configuration)
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .user:
-            Text(message.content)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 8) {
+                if let images = message.imageAttachments, !images.isEmpty {
+                    ForEach(images) { attachment in
+                        if let image = UIImage(data: attachment.data) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: 200, maxHeight: 200)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+                if !message.content.isEmpty {
+                    Text(message.content)
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         default:
             Text(message.content)
         }

@@ -16,6 +16,8 @@ struct SettingsView: View {
     @State private var showExport = false
     @State private var importMessage: String?
     @State private var showImportResult = false
+    @State private var cacheBytes: Int64 = 0
+    @State private var showClearCacheConfirm = false
 
     var body: some View {
         List {
@@ -75,6 +77,22 @@ struct SettingsView: View {
             }
 
             Section {
+                HStack {
+                    Label("缓存占用", systemImage: "internaldrive")
+                    Spacer()
+                    Text(cacheBytes == 0 ? "0 KB" : CacheManager.formatted(cacheBytes))
+                        .foregroundStyle(.secondary)
+                }
+                Button(role: .destructive) {
+                    showClearCacheConfirm = true
+                } label: {
+                    Label("清除缓存", systemImage: "trash.slash")
+                }
+            } header: { Text("缓存") } footer: {
+                Text("清除网络响应缓存与临时导出文件，不影响会话、模型配置与密钥。")
+            }
+
+            Section {
                 Button {
                     showAbout = true
                 } label: {
@@ -87,6 +105,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("设置")
+        .onAppear { cacheBytes = CacheManager.totalBytes() }
         .sheet(isPresented: $showKeyManagement) {
             NavigationStack {
                 KeyManagementView()
@@ -132,6 +151,15 @@ struct SettingsView: View {
             }
         } message: {
             Text("此操作将删除所有会话，不可撤销。建议先导出备份。")
+        }
+        .alert("确认清除缓存", isPresented: $showClearCacheConfirm) {
+            Button("取消", role: .cancel) { }
+            Button("清除", role: .destructive) {
+                CacheManager.clear()
+                cacheBytes = CacheManager.totalBytes()
+            }
+        } message: {
+            Text("将清除网络响应缓存与临时导出文件，不影响会话、模型配置与密钥。")
         }
     }
 

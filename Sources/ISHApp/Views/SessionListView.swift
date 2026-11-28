@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// 会话列表主页：搜索、新建、重命名、删除、归档、批量操作入口。
+/// 会话列表主页：搜索、新建、重命名、删除、归档，以及多选批量归档/删除。
 /// 数据源来自 AppState（iOS 17+ SwiftData / iOS 16 JSON 文件）。
 struct SessionListView: View {
     @EnvironmentObject private var appState: AppState
@@ -14,10 +14,19 @@ struct SessionListView: View {
     @State private var renaming: ChatSession?
     @State private var renameText = ""
 
+    // 批量选择模式
+    @State private var isSelecting = false
+    @State private var selection = Set<UUID>()
+    @State private var showBatchDeleteConfirm = false
+
     private var filtered: [ChatSession] {
         let base = appState.sessions.filter { $0.isArchived == showArchived }
         guard !searchText.isEmpty else { return base }
         return base.filter { $0.title.localizedCaseInsensitiveContains(searchText) }
+    }
+
+    private var allSelected: Bool {
+        !filtered.isEmpty && filtered.allSatisfy { selection.contains($0.id) }
     }
 
     var body: some View {
@@ -26,67 +35,58 @@ struct SessionListView: View {
                 emptyState
             } else {
                 ForEach(filtered) { session in
-                    NavigationLink(value: session.id) {
-                        SessionRow(session: session)
-                    }
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button {
-                            toggleArchive(session)
-                        } label: {
-                            Label(session.isArchived ? "取消归档" : "归档",
-                                  systemImage: session.isArchived ? "tray.and.arrow.up" : "archivebox")
-                        }
-                        .tint(.orange)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button {
-                            rename(session)
-                        } label: {
-                            Label("重命名", systemImage: "pencil")
-                        }
-                        .tint(.blue)
-                        Button(role: .destructive) {
-                            appState.deleteSession(id: session.id)
-                        } label: {
-                            Label("删除", systemImage: "trash")
-                        }
-                    }
+                    row(for: session)
                 }
             }
         }
-        .navigationTitle("会话")
+        .navigationTitle(isSelecting ? "已选 \(selection.count) 项" : "会话")
         .navigationDestination(for: UUID.self) { id in
             if let session = appState.sessions.first(where: { $0.id == id }) {
                 ChatSessionContainer(session: session, appState: appState)
             }
         }
         .searchable(text: $searchText, prompt: "搜索会话")
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting {
+                batchActionBar
+            }
+        }
         .ishToolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showArchived.toggle()
-                    } label: {
-                        Label(showArchived ? "查看进行中" : "查看已归档",
-                              systemImage: showArchived ? "tray" : "archivebox")
-                    }
-                    Divider()
-                    Button {
-                        // 批量操作入口：后续阶段接入选择模式
-                    } label: {
-                        Label("批量操作", systemImage: "checkmark.circle")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+            ToolbarItem(placement: .topBarLeading) {
+                if isSelecting {
+                    Button("取消") { exitSelectionMode() }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    _ = appState.createSession()
-                } label: {
-                    Image(systemName: "square.and.pencil")
+                if !isSelecting {
+                    Menu {
+                        Button {
+                            showArchived.toggle()
+                            selection.removeAll()
+                        } label: {
+                            Label(showArchived ? "查看进行中" : "查看已归档",
+                                  systemImage: showArchived ? "tray" : "archivebox")
+                        }
+                        Divider()
+                        Button {
+                            enterSelectionMode()
+                        } label: {
+                            Label("批量操作", systemImage: "checkmark.circle")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
-                .accessibilityLabel("新建会话")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if !isSelecting {
+                    Button {
+                        _ = appState.createSession()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("新建会话")
+                }
             }
         }
         .alert("重命名会话", isPresented: Binding(
@@ -107,6 +107,109 @@ struct SessionListView: View {
                 renaming = nil
             }
         }
+        .alert("确认删除 \(selection.count) 个会话", isPresented: $showBatchDeleteConfirm) {
+            Button("取消", role: .cancel) { }
+            Button("删除", role: .destructive) {
+                appState.deleteSessions(ids: selection)
+                exitSelectionMode()
+            }
+        } message: {
+            Text("此操作不可撤销。建议先导出备份。")
+        }
+    }
+
+    @ViewBuilder
+    private func row(for session: ChatSession) -> some View {
+        if isSelecting {
+            Button {
+                toggleSelection(session.id)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: selection.contains(session.id) ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selection.contains(session.id) ? Color.accentColor : Color.secondary)
+                    SessionRow(session: session)
+                }
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: session.id) {
+                SessionRow(session: session)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                Button {
+                    toggleArchive(session)
+                } label: {
+                    Label(session.isArchived ? "取消归档" : "归档",
+                          systemImage: session.isArchived ? "tray.and.arrow.up" : "archivebox")
+                }
+                .tint(.orange)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button {
+                    rename(session)
+                } label: {
+                    Label("重命名", systemImage: "pencil")
+                }
+                .tint(.blue)
+                Button(role: .destructive) {
+                    appState.deleteSession(id: session.id)
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private var batchActionBar: some View {
+        HStack(spacing: 0) {
+            batchButton(
+                title: allSelected ? "取消全选" : "全选",
+                icon: allSelected ? "circle.dashed" : "checkmark.circle"
+            ) {
+                if allSelected {
+                    selection.removeAll()
+                } else {
+                    selection = Set(filtered.map { $0.id })
+                }
+            }
+
+            batchButton(
+                title: showArchived ? "取消归档" : "归档",
+                icon: showArchived ? "tray.and.arrow.up" : "archivebox"
+            ) {
+                appState.setArchived(!showArchived, for: selection)
+                exitSelectionMode()
+            }
+
+            batchButton(title: "删除", icon: "trash", tint: .red) {
+                showBatchDeleteConfirm = true
+            }
+        }
+        .padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+        .disabled(selection.isEmpty)
+        .opacity(selection.isEmpty ? 0.5 : 1)
+    }
+
+    private func batchButton(
+        title: String,
+        icon: String,
+        tint: Color = .accentColor,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.title3)
+                Text(title)
+                    .font(.caption2)
+            }
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
     }
 
     private var emptyState: some View {
@@ -124,6 +227,26 @@ struct SessionListView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)
+    }
+
+    // MARK: - 操作
+
+    private func enterSelectionMode() {
+        selection.removeAll()
+        withAnimation { isSelecting = true }
+    }
+
+    private func exitSelectionMode() {
+        selection.removeAll()
+        withAnimation { isSelecting = false }
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selection.contains(id) {
+            selection.remove(id)
+        } else {
+            selection.insert(id)
+        }
     }
 
     private func toggleArchive(_ session: ChatSession) {

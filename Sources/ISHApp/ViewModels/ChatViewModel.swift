@@ -6,7 +6,15 @@
 import Foundation
 import SwiftUI
 
-/// 对话页 ViewModel。管理流式追加、停止生成、撤销、分支式重新生成，
+/// 某条 assistant 回复所属的分支信息（1/N 切换器用）。
+struct BranchContext: Equatable {
+    let userID: UUID
+    /// 0-based 序号
+    let index: Int
+    let count: Int
+}
+
+/// 对话页 ViewModel。管理流式追加、停止生成、撤销、分支式重新生成与切换，
 /// 以及「模型请求工具 → 执行 → 回填结果 → 再次请求」的多轮工具调用闭环。
 @MainActor
 final class ChatViewModel: ObservableObject {
@@ -15,6 +23,9 @@ final class ChatViewModel: ObservableObject {
     @Published var errorMessage: String?
     /// 当前正在执行的工具名；UI 借此展示"正在调用工具 X"提示。
     @Published var activeToolName: String?
+
+    /// 用户消息 id → 当前选中的 assistant 分支 branchID。仅内存态，切换不改变持久化数据。
+    @Published private var branchSelections: [UUID: UUID] = [:]
 
     private let appState: AppState
     private let service = ChatService()
@@ -28,12 +39,18 @@ final class ChatViewModel: ObservableObject {
         self.appState = appState
     }
 
-    /// 发送消息：追加用户消息 + 空 assistant 占位，然后发起流式请求。
-    func send(_ text: String, tools: [ToolDefinition]) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isGenerating else { return }
+    // MARK: - 发送 / 停止 / 撤销 / 重新生成
 
-        let userMessage = ChatMessage(role: .user, content: trimmed)
+    /// 发送消息：追加用户消息（可带图片）+ 空 assistant 占位，然后发起流式请求。
+    func send(_ text: String, images: [ImageAttachment] = [], tools: [ToolDefinition]) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !(trimmed.isEmpty && images.isEmpty), !isGenerating else { return }
+
+        let userMessage = ChatMessage(
+            role: .user,
+            content: trimmed,
+            imageAttachments: images.isEmpty ? nil : images
+        )
         messages.append(userMessage)
 
         let assistantID = UUID()
@@ -41,10 +58,18 @@ final class ChatViewModel: ObservableObject {
             id: assistantID,
             role: .assistant,
             content: "",
-            branchID: userMessage.branchID
+            branchID: userMessage.branchID,
+            replyToID: userMessage.id
         )
         messages.append(assistantMessage)
-        startStream(assistantID: assistantID, tools: tools, branchID: userMessage.branchID)
+        branchSelections[userMessage.id] = userMessage.branchID
+
+        startStream(
+            assistantID: assistantID,
+            replyToID: userMessage.id,
+            tools: tools,
+            branchID: userMessage.branchID
+        )
     }
 
     /// 停止生成：取消消费任务与底层网络任务，保留已生成的部分内容。
@@ -56,33 +81,122 @@ final class ChatViewModel: ObservableObject {
         activeToolName = nil
     }
 
-    /// 撤销：删除最后一轮（assistant 及其之前的用户消息）。
+    /// 撤销：移除最后一轮（user 消息及其所有分支回复）。
     func undoLast() {
         guard !messages.isEmpty else { return }
         stopGenerating()
-        messages.removeLast()
-        if let last = messages.last, last.role == .user {
+        guard let lastUserIndex = messages.lastIndex(where: { $0.role == .user }) else {
             messages.removeLast()
+            return
         }
+        let userID = messages[lastUserIndex].id
+        messages.removeSubrange(lastUserIndex...)
+        branchSelections[userID] = nil
     }
 
-    /// 分支式重新生成：保留旧回复，用新的 branchID 追加一条回复并重新请求。
-    /// 旧回复不删除，数据层保留在历史中（分支切换 UI 后续阶段做）。
+    /// 分支式重新生成：保留旧回复，新增一条分支并重新请求。
     func regenerate(tools: [ToolDefinition]) {
         guard !isGenerating else { return }
-        guard let lastAssistant = messages.last(where: { $0.role == .assistant }) else { return }
+        guard let lastAssistant = messages.last(where: { $0.role == .assistant }),
+              let userID = branchOwnerID(of: lastAssistant),
+              let userIndex = messages.firstIndex(where: { $0.id == userID }) else { return }
 
-        let context = Array(messages.prefix(while: { $0.id != lastAssistant.id }))
+        // 上下文截止到该 user 消息，避免把其它分支的回复带入。
+        let context = Array(messages[...userIndex])
         let branchID = UUID()
         let newID = UUID()
-        messages.append(ChatMessage(id: newID, role: .assistant, content: "", branchID: branchID))
-        startStream(assistantID: newID, contextOverride: context, tools: tools, branchID: branchID)
+        messages.append(ChatMessage(
+            id: newID,
+            role: .assistant,
+            content: "",
+            branchID: branchID,
+            replyToID: userID
+        ))
+        branchSelections[userID] = branchID
+        startStream(
+            assistantID: newID,
+            replyToID: userID,
+            contextOverride: context,
+            tools: tools,
+            branchID: branchID
+        )
+    }
+
+    // MARK: - 分支展示
+
+    /// 实际渲染的消息序列：每个 user 消息只展示当前选中的 assistant 分支及其工具结果。
+    var visibleMessages: [ChatMessage] {
+        var branchesByUser: [UUID: [ChatMessage]] = [:]
+        for message in messages where message.role == .assistant {
+            if let owner = branchOwnerID(of: message) {
+                branchesByUser[owner, default: []].append(message)
+            }
+        }
+
+        var result: [ChatMessage] = []
+        var visibleBranchIDs = Set<UUID>()
+
+        for message in messages {
+            switch message.role {
+            case .user:
+                result.append(message)
+                guard let branches = branchesByUser[message.id], !branches.isEmpty else { continue }
+                let chosenID = branchSelections[message.id] ?? branches[branches.count - 1].branchID
+                let branch = branches.first { $0.branchID == chosenID } ?? branches[branches.count - 1]
+                result.append(branch)
+                visibleBranchIDs.insert(branch.branchID)
+            case .assistant:
+                // 已归属某个 user 的消息在用户消息处统一渲染，这里跳过。
+                if branchOwnerID(of: message) != nil { continue }
+                result.append(message)
+                visibleBranchIDs.insert(message.branchID)
+            case .tool:
+                if visibleBranchIDs.contains(message.branchID) {
+                    result.append(message)
+                }
+            case .system:
+                result.append(message)
+            }
+        }
+        return result
+    }
+
+    /// 该 assistant 消息的分支位置；只有多于一条分支时返回，供 UI 显示切换器。
+    func branchContext(for message: ChatMessage) -> BranchContext? {
+        guard message.role == .assistant,
+              let userID = branchOwnerID(of: message) else { return nil }
+        let branches = assistantBranches(forUser: userID)
+        guard branches.count > 1 else { return nil }
+        let chosenID = branchSelections[userID] ?? branches[branches.count - 1].branchID
+        let index = branches.firstIndex { $0.branchID == chosenID } ?? (branches.count - 1)
+        return BranchContext(userID: userID, index: index, count: branches.count)
+    }
+
+    /// 在分支间循环切换。delta = ±1。
+    func switchBranch(from context: BranchContext, by delta: Int) {
+        let branches = assistantBranches(forUser: context.userID)
+        guard branches.count > 1 else { return }
+        let next = (context.index + delta + branches.count) % branches.count
+        branchSelections[context.userID] = branches[next].branchID
+    }
+
+    private func assistantBranches(forUser userID: UUID) -> [ChatMessage] {
+        messages.filter { $0.role == .assistant && branchOwnerID(of: $0) == userID }
+    }
+
+    /// 判断 assistant 消息回复的是哪条 user 消息。
+    /// 新数据用 replyToID；旧数据回退为「同一 branchID 的最近一条 user 消息」。
+    private func branchOwnerID(of assistant: ChatMessage) -> UUID? {
+        if let replyToID = assistant.replyToID { return replyToID }
+        guard let index = messages.firstIndex(where: { $0.id == assistant.id }) else { return nil }
+        return messages[..<index].last { $0.role == .user && $0.branchID == assistant.branchID }?.id
     }
 
     // MARK: - 流式请求 + 工具调用闭环
 
     private func startStream(
         assistantID: UUID,
+        replyToID: UUID,
         contextOverride: [ChatMessage]? = nil,
         tools: [ToolDefinition],
         branchID: UUID
@@ -110,7 +224,7 @@ final class ChatViewModel: ObservableObject {
             guard let self else { return }
 
             var currentAssistantID = assistantID
-            var context = contextOverride ?? self.messages
+            var context = contextOverride ?? self.visibleMessages
             var rounds = 0
 
             do {
@@ -118,9 +232,12 @@ final class ChatViewModel: ObservableObject {
                     try Task.checkCancellation()
                     rounds += 1
 
+                    // 不把「正在生成的空占位」发给模型，避免空 assistant 破坏协议交替规则。
+                    let requestMessages = context.filter { !Self.isPlaceholder($0) }
+
                     let stream = self.service.stream(
                         preset: preset,
-                        messages: context,
+                        messages: requestMessages,
                         systemPrompt: self.appState.systemPrompt,
                         apiKey: apiKey,
                         tools: tools
@@ -142,7 +259,7 @@ final class ChatViewModel: ObservableObject {
                     // 没有工具调用 → 闭环结束
                     if pendingToolCalls.isEmpty { break }
 
-                    // 把工具调用记录到当前 assistant 消息，供下一轮请求回填 tool_calls 历史
+                    // 记录工具调用，供下一轮请求回填协议历史
                     if let index = self.messages.firstIndex(where: { $0.id == currentAssistantID }) {
                         self.messages[index].toolCalls = pendingToolCalls
                     }
@@ -172,11 +289,17 @@ final class ChatViewModel: ObservableObject {
                     }
                     self.activeToolName = nil
 
-                    // 下一轮：新建 assistant 占位，以含 tool 结果的最新消息为上下文
+                    // 下一轮：新建 assistant 占位，以含 tool 结果的最新可见消息为上下文
                     let nextID = UUID()
-                    self.messages.append(ChatMessage(id: nextID, role: .assistant, content: "", branchID: branchID))
+                    self.messages.append(ChatMessage(
+                        id: nextID,
+                        role: .assistant,
+                        content: "",
+                        branchID: branchID,
+                        replyToID: replyToID
+                    ))
                     currentAssistantID = nextID
-                    context = self.messages
+                    context = self.visibleMessages
                 }
 
                 if rounds >= Self.maxToolRounds && self.activeToolName == nil {
@@ -195,11 +318,17 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    /// 正在生成、尚无内容且无工具调用的 assistant 占位。
+    private static func isPlaceholder(_ message: ChatMessage) -> Bool {
+        message.role == .assistant
+            && message.content.isEmpty
+            && (message.toolCalls?.isEmpty ?? true)
+    }
+
     /// 出错时移除仍为空的 assistant 占位，避免留下无意义气泡。
     private func removeEmptyAssistant(_ id: UUID) {
         if let index = messages.firstIndex(where: { $0.id == id }),
-           messages[index].content.isEmpty,
-           messages[index].toolCalls == nil {
+           Self.isPlaceholder(messages[index]) {
             messages.remove(at: index)
         }
     }

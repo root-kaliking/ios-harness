@@ -79,6 +79,26 @@ final class AppState: ObservableObject {
         try? store.deleteSession(id: id)
     }
 
+    /// 批量删除。逐个调用 store 删除，保证 SwiftData 级联清理消息。
+    func deleteSessions(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        sessions.removeAll { ids.contains($0.id) }
+        for id in ids {
+            try? store.deleteSession(id: id)
+        }
+    }
+
+    /// 批量归档 / 取消归档。
+    func setArchived(_ archived: Bool, for ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        let now = Date()
+        for index in sessions.indices where ids.contains(sessions[index].id) {
+            sessions[index].isArchived = archived
+            sessions[index].updatedAt = now
+        }
+        persistSessions()
+    }
+
     func updateSession(_ session: ChatSession) {
         guard let index = sessions.firstIndex(where: { $0.id == session.id }) else { return }
         sessions[index] = session
