@@ -34,12 +34,9 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Resolve SwiftPM dependencies
-        run: swift package resolve
-
-      # 第一道验证：纯 SwiftPM 编译，快速失败
-      - name: Build (SwiftPM, verify compilation)
-        run: swift build -c release
+      # 注意：不用 `swift build` 做编译验证。App 依赖 UIKit（iOS-only），
+      # SwiftPM 在 macOS 主机上按 macOS 平台编译会失败；真正的编译验证由下方
+      # xcodebuild archive（iOS SDK，generic/platform=iOS）完成。
 
       # 安装打包工具：xcodegen 临时生成工程，ldid 做伪签名（无需 Apple 证书）
       - name: Install packaging tools
