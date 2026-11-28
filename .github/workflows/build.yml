@@ -82,12 +82,11 @@ jobs:
                   # 代码按 Swift 5.9 编写；Swift 6 语言模式下 SwiftUI 的
                   # Section/toolbar 等重载会产生歧义，故固定为 Swift 5。
                   SWIFT_VERSION: "5.0"
-                  INFOPLIST:
-                    CFBundleDisplayName: ISH
-                    CFBundleIdentifier: com.kaliking.ish
-                    UILaunchScreen: {}
-                    UIApplicationSceneManifest:
-                      UIApplicationSupportsMultipleScenes: false
+                  # 让 Xcode 自动生成 Info.plist，并用 INFOPLIST_KEY_* 注入键值。
+                  # 之前的 INFOPLIST 内联字典未生成实体 plist，archive 时找不到文件。
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: ISH
+                  INFOPLIST_KEY_UIApplicationSceneManifest_UIApplicationSupportsMultipleScenes: NO
                   TARGETED_DEVICE_FAMILY: "1,2"
                   SUPPORTED_PLATFORMS: iphoneos
                   IPHONEOS_DEPLOYMENT_TARGET: "16.0"
