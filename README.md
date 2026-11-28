@@ -50,15 +50,11 @@
 
 本地开发：用 Xcode 打开 `Package.swift`，选择 `ISH` scheme 运行到模拟器或真机。
 
-CI 打包：`.github/workflows/build.yml` 在 macOS runner 上执行 `swift build` 验证编译；配置签名 Secrets 后，会在临时目录生成工程并导出 IPA（临时工程不入库）。所需 Secrets：
+CI 打包：`.github/workflows/build.yml` 在 macOS runner 上执行 `swift build` 验证编译，然后在临时目录生成无签名工程，构建裸包并用 `ldid` 伪签名，产出供 **TrollStore 侧载**的 IPA（临时工程不入库）。
 
-| Secret | 说明 |
-|---|---|
-| `SIGNING_CERT_P12_BASE64` | 开发证书 p12 的 base64 |
-| `SIGNING_CERT_PASSWORD` | p12 密码 |
-| `PROVISIONING_PROFILE_BASE64` | 描述文件 base64 |
-| `PROVISIONING_PROFILE_UUID` | 描述文件 UUID |
-| `DEVELOPMENT_TEAM` | 开发者 Team ID |
+**无需 Apple 开发者证书或描述文件，也不需要配置任何 Secrets。** 推送到 `main` 或手动触发 workflow 后，在 Actions 页面下载 `ISH-TrollStore-<sha>` 产物即可。
+
+安装：把 IPA 导入已安装 TrollStore 的设备，由 TrollStore 安装。注意 TrollStore 仅支持特定 iOS 版本，请以你设备上 TrollStore 的支持范围为准。
 
 ## 开发阶段
 

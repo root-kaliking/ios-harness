@@ -3,12 +3,12 @@
 #  与 DeepSeek Harness (DSH) / DeepSeek 无任何从属关系，非其移植版本
 #  Copyright (c) 2026 ISH Contributors. MIT License.
 #
-#  CI：在 macOS runner 上编译 ISH 并导出 IPA。
-#  仓库保持纯 SwiftPM（Package.swift + Sources），不入库任何 xcodeproj / project.yml。
-#  打包阶段在 CI 临时目录用 heredoc 生成工程配置并构建，产物与临时工程都不入库。
-#  首次使用前需在仓库 Secrets 配置签名材料（见下方注释）。
+#  CI：在 macOS runner 上编译 ISH 并产出供 TrollStore 侧载的 IPA。
+#  不使用 Apple 开发者证书 / 描述文件。产物为无签名（ldid 伪签名）裸包。
+#  仓库保持纯 SwiftPM（Package.swift + Sources），不入库任何 xcodeproj / project.yml，
+#  打包用的工程配置在 CI 临时目录生成，不入库。
 
-name: Build ISH IPA
+name: Build ISH IPA (TrollStore)
 
 on:
   push:
@@ -19,7 +19,6 @@ on:
 
 env:
   SCHEME: ISH
-  EXPORT_METHOD: development
 
 jobs:
   build:
@@ -34,49 +33,21 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
-      # 签名材料通过 GitHub Secrets 注入：
-      #   SIGNING_CERT_P12_BASE64     : 开发证书 p12 的 base64
-      #   SIGNING_CERT_PASSWORD       : p12 密码
-      #   PROVISIONING_PROFILE_BASE64 : 开发描述文件 base64
-      #   PROVISIONING_PROFILE_UUID   : 描述文件 UUID
-      # 若未配置，仅执行 SwiftPM 编译验证（不产出 IPA）。
-      - name: Import signing materials
-        if: ${{ env.SIGNING_CERT_P12_BASE64 != '' }}
-        env:
-          SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
-          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
-          PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
-        run: |
-          set -euo pipefail
-          KEYCHAIN="$RUNNER_TEMP/ish.keychain-db"
-          KEYCHAIN_PASS="ish-ci-pass"
-          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
-          echo "$SIGNING_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$SIGNING_CERT_PASSWORD" \
-            -T /usr/bin/codesign -A
-          security set-key-partition-list -S apple-tool:,apple:,codesign: \
-            -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          echo "$PROVISIONING_PROFILE_BASE64" | base64 --decode > \
-            "$HOME/Library/MobileDevice/Provisioning Profiles/${{ secrets.PROVISIONING_PROFILE_UUID }}.mobileprovision"
-
       - name: Resolve SwiftPM dependencies
         run: swift package resolve
 
+      # 第一道验证：纯 SwiftPM 编译，快速失败
       - name: Build (SwiftPM, verify compilation)
         run: swift build -c release
 
-      # 临时工程配置：在 runner 临时目录生成，不写入仓库。
-      # 用 xcodegen 依据内联 project.yml 生成 .xcodeproj 完成签名打包。
-      - name: Install xcodegen
-        if: ${{ env.SIGNING_CERT_P12_BASE64 != '' }}
-        run: brew install xcodegen
+      # 安装打包工具：xcodegen 临时生成工程，ldid 做伪签名（无需 Apple 证书）
+      - name: Install packaging tools
+        run: |
+          brew install xcodegen ldid
 
-      - name: Generate temporary project spec
-        if: ${{ env.SIGNING_CERT_P12_BASE64 != '' }}
+      # 临时工程配置：在 runner 临时目录生成，不写入仓库。
+      # CODE_SIGNING_ALLOWED=NO 保证产出裸包，TrollStore 才能安装。
+      - name: Generate temporary unsigned project spec
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/project.yml" <<'YAML'
@@ -90,11 +61,12 @@ jobs:
               url: https://github.com/gonzalezreal/swift-markdown-ui
               from: 2.4.1
           settingGroups:
-            Signing:
+            Unsigned:
               base:
-                CODE_SIGN_STYLE: manual
-                CODE_SIGN_IDENTITY: Apple Development
-                DEVELOPMENT_TEAM: "${{ secrets.DEVELOPMENT_TEAM }}"
+                CODE_SIGNING_ALLOWED: NO
+                CODE_SIGN_IDENTITY: ""
+                CODE_SIGNING_REQUIRED: NO
+                PROVISIONING_PROFILE_SPECIFIER: ""
                 PRODUCT_BUNDLE_IDENTIFIER: com.kaliking.ish
           targets:
             ISH:
@@ -105,7 +77,7 @@ jobs:
               dependencies:
                 - package: MarkdownUI
               settings:
-                groups: [Signing]
+                groups: [Unsigned]
                 base:
                   INFOPLIST:
                     CFBundleDisplayName: ISH
@@ -119,41 +91,45 @@ jobs:
           YAML
           echo "Generated $RUNNER_TEMP/project.yml"
 
-      - name: Generate Xcode project and export IPA
-        if: ${{ env.SIGNING_CERT_P12_BASE64 != '' }}
-        env:
-          PROVISIONING_PROFILE_UUID: ${{ secrets.PROVISIONING_PROFILE_UUID }}
+      - name: Generate project and build unsigned .app
         run: |
           set -euo pipefail
           xcodegen generate --spec "$RUNNER_TEMP/project.yml" --project "$RUNNER_TEMP/ISH.xcodeproj"
-          xcodebuild -project "$RUNNER_TEMP/ISH.xcodeproj" -scheme "$SCHEME" \
+          xcodebuild archive \
+            -project "$RUNNER_TEMP/ISH.xcodeproj" \
+            -scheme "$SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/ISH.xcarchive" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROVISIONING_PROFILE_UUID" \
-            archive
-          cat > "$RUNNER_TEMP/export.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>$EXPORT_METHOD</string>
-            <key>signingStyle</key><string>manual</string>
-            <key>provisioningProfiles</key>
-            <dict>
-              <key>com.kaliking.ish</key><string>$PROVISIONING_PROFILE_UUID</string>
-            </dict>
-          </dict>
-          </plist>
-          EOF
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/ISH.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
-            -exportPath "$RUNNER_TEMP/export"
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO
+
+      # 打包 IPA：移除 _CodeSignature，用 ldid 对主二进制伪签名。
+      # TrollStore 接受无签名或 ldid 伪签名的 IPA，会保留 entitlements。
+      - name: Package IPA for TrollStore
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/ISH.xcarchive/Products/Applications/ISH.app"
+          test -d "$APP" || { echo "app not found at $APP"; exit 1; }
+
+          # 移除 Xcode 可能生成的签名产物，保证是裸包
+          rm -rf "$APP/_CodeSignature"
+          rm -f "$APP/embedded.mobileprovision"
+
+          # ldid 伪签名主可执行文件（无需 Apple 证书）
+          ldid -S "$APP/ISH"
+
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/ISH.app"
+          cd "$RUNNER_TEMP"
+          zip -qry ISH.ipa Payload
+
+          echo "IPA_SIZE=$(du -h ISH.ipa | cut -f1)"
+          ls -lh ISH.ipa
 
       - name: Upload IPA
-        if: ${{ env.SIGNING_CERT_P12_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ISH-${{ github.sha }}
-          path: ${{ runner.temp }}/export/*.ipa
+          name: ISH-TrollStore-${{ github.sha }}
+          path: ${{ runner.temp }}/ISH.ipa
