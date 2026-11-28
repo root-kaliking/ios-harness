@@ -56,7 +56,9 @@
 
 本地开发：用 Xcode 打开 `Package.swift`，选择 `ISH` scheme 运行到模拟器或真机。
 
-CI 打包：`.github/workflows/build.yml` 在 macOS runner 上执行 `swift build` 验证编译，然后在临时目录生成无签名工程，构建裸包并用 `ldid` 伪签名，产出供 **TrollStore 侧载**的 IPA（临时工程不入库）。
+CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用 xcodegen 在临时目录生成无签名工程，再用 `xcodebuild archive`（iOS SDK）编译验证并产出裸包，移除 `_CodeSignature` 后用 `ldid -S` 伪签名，打包为供 **TrollStore 侧载**的 IPA（临时工程不入库）。
+
+> 说明：不使用 `swift build` 验证编译——App 依赖 UIKit（iOS-only），SwiftPM 在 macOS 主机上按 macOS 平台编译会失败；编译验证统一由 `xcodebuild archive` 完成。工程固定 Swift 5 语言模式、关闭 WMO，规避 Xcode 16 下 SwiftUI 重载歧义误报。
 
 **无需 Apple 开发者证书或描述文件，也不需要配置任何 Secrets。** 推送到 `main` 或手动触发 workflow 后，在 Actions 页面下载 `ISH-TrollStore-<sha>` 产物即可。
 
