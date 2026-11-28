@@ -26,7 +26,13 @@
 │   │   ├── ModelPreset.swift     # 模型预设 / API 协议
 │   │   ├── ToolDefinition.swift  # 工具定义
 │   │   └── PromptTemplate.swift  # 快捷指令模板
-│   ├── Services/                 # 网络与存储
+│   ├── Persistence/              # 持久化（双轨：iOS 17+ SwiftData / iOS 16 JSON）
+│   │   ├── StoreProtocol.swift   # 统一存储协议 + 工厂
+│   │   ├── SwiftDataSchema.swift # @Model 实体 + VersionedSchema/迁移计划
+│   │   ├── SwiftDataStore.swift  # iOS 17+ 实现
+│   │   ├── JSONFileStore.swift   # iOS 16 fallback
+│   │   └── SessionExportDocument.swift # 版本化 JSON 导入导出
+│   ├── Services/                 # 网络与密钥
 │   │   ├── APIError.swift        # 统一错误类型
 │   │   ├── SSEParser.swift       # 原生 SSE 解析器（零依赖）
 │   │   ├── LLMProvider.swift     # OpenAI / Anthropic 双协议适配
@@ -59,11 +65,18 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner 上执行 `swift buil
 ## 开发阶段
 
 1. ✅ 页面骨架
-2. ✅ 对话流式接口（当前）：原生 SSE 流式、双协议、停止生成、撤销、分支重生成、Keychain
-3. 会话持久化（SwiftData）
+2. ✅ 对话流式接口：原生 SSE 流式、双协议、停止生成、撤销、分支重生成、Keychain
+3. ✅ 会话持久化 + 导入导出（当前）：双轨存储、VersionedSchema/迁移计划、会话增删改查归档、版本化 JSON 导入导出
 4. 模型配置增强
 5. 工具调用
-6. 导入导出、关于页等附属功能
+6. 其他附属功能
+
+## 持久化说明
+
+- **双轨存储**：iOS 17+ 用 SwiftData（`@Model` 实体 + `ISHMigrationPlan`），iOS 16 用 Codable JSON 文件；上层统一 `SessionStoring` 协议，业务代码无感知。
+- **数据安全**：API 密钥只存 Keychain，不进入 SwiftData，也不包含在导出文件中。
+- **导入导出**：导出带 schema 版本号的 JSON，走系统分享面板；导入走文件选择器，按 id 去重追加，版本过高会拒绝。
+- **迁移**：`ISHSchemaV1` 为初始版本；后续结构变更新增 `VersionedSchema` 并在 `ISHMigrationPlan.stages` 登记轻量迁移。
 
 ## 对话流式接口说明
 
