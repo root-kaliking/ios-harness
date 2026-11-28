@@ -46,9 +46,7 @@ struct ModelConfigView: View {
                     let ids = offsets.compactMap { appState.presets.indices.contains($0) ? appState.presets[$0].id : nil }
                     ids.forEach { appState.removePreset(id: $0) }
                 }
-            } header: {
-                Text("模型预设")
-            } header: { Text("当前预设详情") } footer: {
+            } header: { Text("模型预设") } footer: {
                 Text("点击预设切换当前使用的模型。左滑可编辑或删除。")
             }
 
@@ -66,7 +64,7 @@ struct ModelConfigView: View {
                 } else {
                     Text("未选择预设").foregroundStyle(.secondary)
                 }
-            }
+            } header: { Text("当前预设详情") }
 
             Section {
                 Button {

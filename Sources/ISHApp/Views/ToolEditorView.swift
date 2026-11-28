@@ -42,9 +42,7 @@ struct ToolEditorView: View {
                 .onDelete { offsets in
                     offsets.sorted().reversed().forEach { appState.removeTool(id: appState.tools[$0].id) }
                 }
-            } header: {
-                Text("工具列表")
-            } header: { Text("基本信息") } footer: {
+            } header: { Text("工具列表") } footer: {
                 Label("远程调度工具会向外部主机发起请求，请仅在你信任的环境启用。",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
@@ -120,7 +118,7 @@ private struct ToolDetailView: View {
                     }
                 }
                 Toggle("启用", isOn: $tool.isEnabled)
-            }
+            } header: { Text("基本信息") }
 
             Section {
                 TextEditor(text: $tool.parametersSchema)

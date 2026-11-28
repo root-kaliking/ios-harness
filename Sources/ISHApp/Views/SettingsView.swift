@@ -192,7 +192,7 @@ private struct SystemPromptEditView: View {
             Section {
                 TextEditor(text: $draft)
                     .frame(minHeight: 160)
-                    .onChange(of: draft) { _, newValue in
+                    .onChange(of: draft) { newValue in
                         if newValue.count > 4000 { draft = String(newValue.prefix(4000)) }
                     }
             } footer: {

@@ -36,9 +36,7 @@ struct KeyManagementView: View {
                         }
                     }
                 }
-            } header: {
-                Text("已保存的密钥")
-            } header: { Text("密钥信息") } footer: {
+            } header: { Text("已保存的密钥") } footer: {
                 Text("密钥使用系统钥匙串加密存储，应用内不保存明文，仅保留引用标识。")
             }
 
@@ -106,12 +104,13 @@ private struct AddKeyView: View {
                 Section {
                     TextField("标识名称", text: $name)
                         .textInputAutocapitalization(.never)
-                        .onChange(of: name) { _, newValue in
+                        .onChange(of: name) { newValue in
                             if newValue.count > 40 { name = String(newValue.prefix(40)) }
                         }
                     SecureField("密钥内容", text: $secret)
                         .textInputAutocapitalization(.never)
-            }
+                } header: { Text("密钥信息") }
+
                 Section {
                     Text("密钥内容将写入系统钥匙串，不会出现在会话或导出文件中。")
                         .font(.caption)
