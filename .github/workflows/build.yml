@@ -71,7 +71,9 @@ jobs:
               type: application
               platform: iOS
               sources:
-                - path: Sources/ISHApp
+                # xcodegen 按 spec 文件所在目录(RUNNER_TEMP)解析相对路径，
+                # 故用占位符，生成后替换为 GITHUB_WORKSPACE 绝对路径。
+                - path: __WORKSPACE__/Sources/ISHApp
               dependencies:
                 - package: MarkdownUI
               settings:
@@ -87,7 +89,9 @@ jobs:
                   SUPPORTED_PLATFORMS: iphoneos
                   IPHONEOS_DEPLOYMENT_TARGET: "16.0"
           YAML
-          echo "Generated $RUNNER_TEMP/project.yml"
+          # macOS sed 需要 -i '' 参数；把所有占位符替换为工作区绝对路径
+          sed -i '' "s|__WORKSPACE__|$GITHUB_WORKSPACE|g" "$RUNNER_TEMP/project.yml"
+          echo "Generated $RUNNER_TEMP/project.yml (sources -> $GITHUB_WORKSPACE/Sources/ISHApp)"
 
       - name: Generate project and build unsigned .app
         run: |
