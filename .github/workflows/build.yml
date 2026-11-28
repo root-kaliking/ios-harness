@@ -96,7 +96,10 @@ jobs:
       - name: Generate project and build unsigned .app
         run: |
           set -euo pipefail
-          xcodegen generate --spec "$RUNNER_TEMP/project.yml" --project "$RUNNER_TEMP/ISH.xcodeproj"
+          # xcodegen --project 要的是「目录」，不是 .xcodeproj 路径。
+          # 传 RUNNER_TEMP 目录，xcodegen 会在其中按 spec 的 name 生成 ISH.xcodeproj。
+          xcodegen generate --spec "$RUNNER_TEMP/project.yml" --project "$RUNNER_TEMP"
+          test -d "$RUNNER_TEMP/ISH.xcodeproj" || { echo "xcodeproj not generated"; exit 1; }
           xcodebuild archive \
             -project "$RUNNER_TEMP/ISH.xcodeproj" \
             -scheme "$SCHEME" \
