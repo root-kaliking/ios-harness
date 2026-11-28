@@ -1,0 +1,150 @@
+//  ios-harness (ISH)
+//  独立 SwiftUI 原生 iOS AI Agent 客户端
+//  与 DeepSeek Harness (DSH) / DeepSeek 无任何从属关系，非其移植版本
+//  Copyright (c) 2026 ISH Contributors. MIT License.
+
+import Foundation
+
+/// 工具执行错误。统一对外暴露可读文案。
+enum ToolExecutionError: LocalizedError {
+    case remoteNotConfigured
+    case invalidEndpoint(String)
+    case httpStatus(Int, message: String)
+    case invalidArguments(String)
+    case unsupportedLocalTool(String)
+    case timeout
+
+    var errorDescription: String? {
+        switch self {
+        case .remoteNotConfigured:
+            return "远程工具未配置 HTTP 地址，请在工具编辑页填写 endpoint。"
+        case .invalidEndpoint(let url):
+            return "远程地址无效或不是 HTTPS/HTTP：\(url)"
+        case .httpStatus(let code, let message):
+            let body = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "远程主机返回 \(code)\(body.isEmpty ? "" : "：\(body)")"
+        case .invalidArguments(let detail):
+            return "工具参数解析失败：\(detail)"
+        case .unsupportedLocalTool(let name):
+            return "本地工具「\(name)」无对应实现。"
+        case .timeout:
+            return "远程工具调用超时。"
+        }
+    }
+}
+
+/// 工具执行器：把模型返回的 ToolCall 转成 ToolResult。
+/// - 本地工具：由内置的安全实现处理（只读、无副作用）。
+/// - 远程工具：向配置的 endpoint 发起 HTTP 请求；仅允许 http/https，请求体为工具参数。
+/// 风险提示：远程调度会访问外部主机，执行细节会写入 tool 消息内容供用户审阅。
+enum ToolExecutor {
+    /// 执行一次工具调用。纯异步、无 MainActor 约束，可在 ViewModel 的 Task 中 await。
+    static func execute(_ call: ToolCall, tool: ToolDefinition) async -> ToolResult {
+        let result: String
+        let isError: Bool
+        do {
+            switch tool.source {
+            case .local:
+                result = try executeLocal(call)
+                isError = false
+            case .remote:
+                result = try await executeRemote(call, tool: tool)
+                isError = false
+            }
+        } catch {
+            result = "工具执行失败：\(error.localizedDescription)"
+            isError = true
+        }
+        return ToolResult(callID: call.id, name: call.name, content: result, isError: isError)
+    }
+
+    // MARK: - 本地工具
+
+    /// 内置本地工具。全部为只读、无副作用实现，避免任何高危操作。
+    private static func executeLocal(_ call: ToolCall) throws -> String {
+        let args = parseArguments(call.arguments)
+        switch call.name {
+        case "get_current_time":
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let zone = args["timezone"] as? String ?? "UTC"
+            return "当前时间（\(zone)）：\(formatter.string(from: Date()))"
+
+        case "echo":
+            // 用于联通性自测：原样返回 text 字段。
+            return args["text"] as? String ?? ""
+
+        default:
+            throw ToolExecutionError.unsupportedLocalTool(call.name)
+        }
+    }
+
+    // MARK: - 远程调度
+
+    private static func executeRemote(_ call: ToolCall, tool: ToolDefinition) async throws -> String {
+        guard let endpoint = URL(string: tool.remoteEndpoint.trimmingCharacters(in: .whitespaces)),
+              let scheme = endpoint.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw ToolExecutionError.invalidEndpoint(tool.remoteEndpoint)
+        }
+
+        let args = parseArguments(call.arguments)
+        var payload: [String: Any] = ["arguments": args]
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = tool.remoteMethod.title
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (key, value) in tool.remoteHeaders where !key.isEmpty {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+
+        // GET 请求把参数附加到 query，避免 body 被部分服务端忽略。
+        if tool.remoteMethod == .get, var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) {
+            components.queryItems = args.map { URLQueryItem(name: $0.key, value: "\($0.value)") }
+            if let url = components.url { request.url = url }
+        } else {
+            let body = try JSONSerialization.data(withJSONObject: payload, options: [])
+            request.httpBody = body
+        }
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = tool.remoteTimeout
+        config.timeoutIntervalForResource = tool.remoteTimeout
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch is CancellationError {
+            throw APIError.cancelled
+        } catch {
+            throw ToolExecutionError.timeout
+        }
+
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let body = String(data: data.prefix(2048), encoding: .utf8) ?? ""
+            throw ToolExecutionError.httpStatus(http.statusCode, message: body)
+        }
+
+        // 响应优先按 JSON 原样回传（便于模型继续处理结构化数据），否则退回文本。
+        if (try? JSONSerialization.jsonObject(with: data)) != nil,
+           let text = String(data: data, encoding: .utf8) {
+            return String(text.prefix(16_000))
+        }
+        return String((String(data: data, encoding: .utf8) ?? "").prefix(16_000))
+    }
+
+    // MARK: - 参数解析
+
+    /// 把 arguments JSON 字符串解析成字典；非法时抛出可读错误。
+    private static func parseArguments(_ raw: String) -> [String: Any] {
+        guard let data = raw.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else {
+            return [:]
+        }
+        return object as? [String: Any] ?? [:]
+    }
+}

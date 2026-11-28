@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// 工具执行来源。首期只启用 local，remote 为远程主机调度（HTTP API）。
+/// 工具执行来源。local 由 App 内置执行器处理，remote 通过 HTTP 调度外部主机。
 enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case local
     case remote
@@ -20,7 +20,19 @@ enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// HTTP 方法。远程工具使用。
+enum ToolHTTPMethod: String, Codable, CaseIterable, Identifiable, Sendable {
+    case post
+    case get
+    case put
+
+    var id: String { rawValue }
+
+    var title: String { rawValue.uppercased() }
+}
+
 /// 工具定义（对应 function calling 的 function 描述）。
+/// remote 来源时，endpoint/method/headers/timeout 决定如何向外部主机发起请求。
 struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
     var name: String
@@ -30,13 +42,27 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     var parametersSchema: String
     var isEnabled: Bool
 
+    // MARK: - 远程调度配置（仅 source == .remote 时生效）
+
+    /// 远程 HTTP 地址（含 scheme）。
+    var remoteEndpoint: String
+    var remoteMethod: ToolHTTPMethod
+    /// 远程请求的自定义请求头。
+    var remoteHeaders: [String: String]
+    /// 单次远程调用超时（秒）。
+    var remoteTimeout: TimeInterval
+
     init(
         id: UUID = UUID(),
         name: String = "",
         toolDescription: String = "",
         source: ToolSource = .local,
         parametersSchema: String = "{}",
-        isEnabled: Bool = true
+        isEnabled: Bool = true,
+        remoteEndpoint: String = "",
+        remoteMethod: ToolHTTPMethod = .post,
+        remoteHeaders: [String: String] = [:],
+        remoteTimeout: TimeInterval = 30
     ) {
         self.id = id
         self.name = name
@@ -44,5 +70,30 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         self.source = source
         self.parametersSchema = parametersSchema
         self.isEnabled = isEnabled
+        self.remoteEndpoint = remoteEndpoint
+        self.remoteMethod = remoteMethod
+        self.remoteHeaders = remoteHeaders
+        self.remoteTimeout = remoteTimeout
+    }
+
+    /// 自定义解码：远程调度字段为后加字段，旧版本 data 缺失时用默认值填充，
+    /// 保证 iOS 16 JSON fallback 下升级 App 后老工具配置仍可读。
+    enum CodingKeys: String, CodingKey {
+        case id, name, toolDescription, source, parametersSchema, isEnabled
+        case remoteEndpoint, remoteMethod, remoteHeaders, remoteTimeout
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        toolDescription = try c.decode(String.self, forKey: .toolDescription)
+        source = try c.decode(ToolSource.self, forKey: .source)
+        parametersSchema = try c.decode(String.self, forKey: .parametersSchema)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        remoteEndpoint = try c.decodeIfPresent(String.self, forKey: .remoteEndpoint) ?? ""
+        remoteMethod = try c.decodeIfPresent(ToolHTTPMethod.self, forKey: .remoteMethod) ?? .post
+        remoteHeaders = try c.decodeIfPresent([String: String].self, forKey: .remoteHeaders) ?? [:]
+        remoteTimeout = try c.decodeIfPresent(TimeInterval.self, forKey: .remoteTimeout) ?? 30
     }
 }

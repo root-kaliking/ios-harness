@@ -5,6 +5,12 @@
 
 import Foundation
 
+/// 流式输出的单个片段：文本增量，或流结束时的一组工具调用请求。
+enum StreamChunk {
+    case text(String)
+    case toolCalls([ToolCall])
+}
+
 /// 对话网络服务。用原生 URLSession bytes + SSEParser 实现流式输出，零第三方依赖。
 /// 连接超时与读取超时分开配置，请求头由预设的自定义头提供，密钥从 Keychain 读取。
 /// 持有当前请求任务，便于「停止生成」时真正中断网络流。
@@ -19,14 +25,14 @@ final class ChatService {
         activeTask = nil
     }
 
-    /// 发起流式请求，逐段吐出文本增量。整个序列的生命周期由调用方的 Task 控制。
+    /// 发起流式请求，逐段吐出 StreamChunk。整个序列的生命周期由调用方的 Task 控制。
     func stream(
         preset: ModelPreset,
         messages: [ChatMessage],
         systemPrompt: String,
         apiKey: String,
         tools: [ToolDefinition]
-    ) -> AsyncThrowingStream<String, Error> {
+    ) -> AsyncThrowingStream<StreamChunk, Error> {
         AsyncThrowingStream { continuation in
             let task = Task { [weak self] in
                 do {
@@ -59,12 +65,20 @@ final class ChatService {
                         throw APIError.httpStatus(http.statusCode, message: errorBody)
                     }
 
+                    var collector = ToolCallCollector()
                     for try await event in SSEParser.events(from: bytes) {
                         try Task.checkCancellation()
                         if provider.isTerminal(event) { break }
                         if let delta = try provider.textDelta(from: event), !delta.isEmpty {
-                            continuation.yield(delta)
+                            continuation.yield(.text(delta))
                         }
+                        collector.collect(try provider.toolCallDeltas(from: event))
+                    }
+
+                    // 工具调用在流结束时一次性交付给上层编排执行。
+                    let calls = collector.finish()
+                    if !calls.isEmpty {
+                        continuation.yield(.toolCalls(calls))
                     }
                     continuation.finish()
                 } catch is CancellationError {

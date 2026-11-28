@@ -5,10 +5,45 @@
 
 import Foundation
 
-/// 把会话上下文转换为对应协议请求体，并从 SSE 增量中解析出文本片段。
-/// 抽象层让 ChatService 不关心具体 API 协议。实现均为无状态纯计算，标记 Sendable。
+/// 一条 SSE 事件里解析出的工具调用增量。
+/// index 用于同一响应里的并行调用对齐；id/name 只在首片出现，arguments 分片拼接。
+struct ToolCallDelta: Sendable {
+    let index: Int
+    let id: String?
+    let name: String?
+    let argumentsFragment: String?
+}
+
+/// 跨 SSE 事件累积工具调用片段，流结束时产出完整的 ToolCall 列表。
+struct ToolCallCollector {
+    private var slots: [Int: (id: String, name: String, args: String)] = [:]
+
+    mutating func collect(_ deltas: [ToolCallDelta]) {
+        for d in deltas {
+            var cur = slots[d.index] ?? (id: "", name: "", args: "")
+            if let v = d.id, !v.isEmpty { cur.id = v }
+            if let v = d.name, !v.isEmpty { cur.name = v }
+            if let v = d.argumentsFragment { cur.args += v }
+            slots[d.index] = cur
+        }
+    }
+
+    /// 按 index 排序保证输出顺序稳定；缺失 name 的片段丢弃（视为无效调用）。
+    func finish() -> [ToolCall] {
+        slots.keys.sorted().compactMap { idx in
+            guard let cur = slots[idx], !cur.name.isEmpty else { return nil }
+            return ToolCall(
+                id: cur.id.isEmpty ? UUID().uuidString : cur.id,
+                name: cur.name,
+                arguments: cur.args.isEmpty ? "{}" : cur.args
+            )
+        }
+    }
+}
+
+/// 把会话上下文转换为对应协议请求体，并从 SSE 增量中解析文本片段与工具调用。
+/// 实现均为无状态纯计算，标记 Sendable。
 protocol LLMProvider: Sendable {
-    /// 构造流式请求。messages 为完整上下文，apiKey 从 Keychain 读出后传入。
     func makeRequest(
         preset: ModelPreset,
         messages: [ChatMessage],
@@ -19,6 +54,9 @@ protocol LLMProvider: Sendable {
 
     /// 从一条 SSE 事件解析出文本增量。返回 nil 表示该事件不产出可见文本。
     func textDelta(from event: SSEEvent) throws -> String?
+
+    /// 从一条 SSE 事件解析出工具调用增量（可能为空数组）。
+    func toolCallDeltas(from event: SSEEvent) throws -> [ToolCallDelta]
 
     /// 判断该事件是否表示流结束。
     func isTerminal(_ event: SSEEvent) -> Bool
@@ -37,7 +75,7 @@ enum LLMProviderFactory {
 
 // MARK: - OpenAI 兼容协议
 
-/// 适配 /v1/chat/completions 风格的流式协议（含多数国产模型与自建服务）。
+/// 适配 /v1/chat/completions 风格的流式协议。
 struct OpenAICompatibleProvider: LLMProvider {
     func makeRequest(
         preset: ModelPreset,
@@ -97,17 +135,36 @@ struct OpenAICompatibleProvider: LLMProvider {
         }
     }
 
+    func toolCallDeltas(from event: SSEEvent) throws -> [ToolCallDelta] {
+        if event.data == "[DONE]" { return [] }
+        guard let data = event.data.data(using: .utf8) else { return [] }
+        do {
+            let chunk = try JSONDecoder().decode(ChatChunk.self, from: data)
+            guard let wires = chunk.choices?.first?.delta?.toolCalls else { return [] }
+            return wires.map {
+                ToolCallDelta(
+                    index: $0.index,
+                    id: $0.id,
+                    name: $0.function?.name,
+                    argumentsFragment: $0.function?.arguments
+                )
+            }
+        } catch {
+            throw APIError.malformedSSE("OpenAI 工具调用解析失败：\(error.localizedDescription)")
+        }
+    }
+
     func isTerminal(_ event: SSEEvent) -> Bool {
         event.data.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]"
     }
 
-    private func buildMessages(_ messages: [ChatMessage], systemPrompt: String) -> [[String: String]] {
-        var result: [[String: String]] = []
+    private func buildMessages(_ messages: [ChatMessage], systemPrompt: String) -> [[String: Any]] {
+        var result: [[String: Any]] = []
         if !systemPrompt.isEmpty {
             result.append(["role": "system", "content": systemPrompt])
         }
         for message in messages where message.role != .system {
-            result.append(["role": message.role.rawValue, "content": message.content])
+            result.append(message.protocolPayload)
         }
         return result
     }
@@ -119,6 +176,17 @@ struct OpenAICompatibleProvider: LLMProvider {
         }
         struct Delta: Decodable {
             let content: String?
+            let toolCalls: [ToolCallWire]?
+            enum CodingKeys: String, CodingKey { case content, toolCalls = "tool_calls" }
+        }
+        struct ToolCallWire: Decodable {
+            let index: Int
+            let id: String?
+            let function: Function?
+            struct Function: Decodable {
+                let name: String?
+                let arguments: String?
+            }
         }
     }
 }
@@ -126,8 +194,6 @@ struct OpenAICompatibleProvider: LLMProvider {
 // MARK: - Anthropic Messages 协议
 
 /// 适配 /v1/messages 风格的流式协议。
-/// 事件类型：message_start / content_block_start / content_block_delta /
-/// content_block_stop / message_delta / message_stop / ping / error。
 struct AnthropicMessagesProvider: LLMProvider {
     func makeRequest(
         preset: ModelPreset,
@@ -178,7 +244,6 @@ struct AnthropicMessagesProvider: LLMProvider {
     }
 
     func textDelta(from event: SSEEvent) throws -> String? {
-        // 只处理 content_block_delta 事件
         guard event.event == "content_block_delta",
               let data = event.data.data(using: .utf8) else { return nil }
         do {
@@ -190,31 +255,116 @@ struct AnthropicMessagesProvider: LLMProvider {
         }
     }
 
+    func toolCallDeltas(from event: SSEEvent) throws -> [ToolCallDelta] {
+        guard let data = event.data.data(using: .utf8) else { return [] }
+        do {
+            if event.event == "content_block_start" {
+                let start = try JSONDecoder().decode(ContentBlockStart.self, from: data)
+                guard start.contentBlock?.type == "tool_use" else { return [] }
+                return [ToolCallDelta(
+                    index: start.index,
+                    id: start.contentBlock?.id,
+                    name: start.contentBlock?.name,
+                    argumentsFragment: nil
+                )]
+            }
+            if event.event == "content_block_delta" {
+                let delta = try JSONDecoder().decode(ContentBlockDelta.self, from: data)
+                guard delta.delta?.type == "input_json_delta" else { return [] }
+                return [ToolCallDelta(
+                    index: delta.index,
+                    id: nil,
+                    name: nil,
+                    argumentsFragment: delta.delta?.partialJSON
+                )]
+            }
+            return []
+        } catch {
+            throw APIError.malformedSSE("Anthropic 工具调用解析失败：\(error.localizedDescription)")
+        }
+    }
+
     func isTerminal(_ event: SSEEvent) -> Bool {
         event.event == "message_stop"
     }
 
-    private func buildMessages(_ messages: [ChatMessage]) -> [[String: String]] {
-        // Anthropic 的 system 走顶层字段，messages 只保留 user/assistant
-        messages.filter { $0.role == .user || $0.role == .assistant }.map {
-            ["role": $0.role.rawValue, "content": $0.content]
+    private func buildMessages(_ messages: [ChatMessage]) -> [[String: Any]] {
+        // Anthropic 的 system 走顶层字段；tool_result 必须放在 user 角色的 content 数组里。
+        messages.compactMap { message in
+            switch message.role {
+            case .user, .assistant:
+                return message.protocolPayload
+            case .tool:
+                return [
+                    "role": "user",
+                    "content": [[
+                        "type": "tool_result",
+                        "tool_use_id": message.toolCallID ?? "",
+                        "content": message.content
+                    ]]
+                ] as [String: Any]
+            case .system:
+                return nil
+            }
+        }
+    }
+
+    private struct ContentBlockStart: Decodable {
+        let type: String
+        let index: Int
+        let contentBlock: ContentBlock?
+        enum CodingKeys: String, CodingKey { case type, index, contentBlock = "content_block" }
+        struct ContentBlock: Decodable {
+            let type: String
+            let id: String?
+            let name: String?
         }
     }
 
     private struct ContentBlockDelta: Decodable {
+        let type: String?
+        let index: Int
         let delta: Delta?
         struct Delta: Decodable {
             let type: String?
             let text: String?
+            let partialJSON: String?
+            enum CodingKeys: String, CodingKey { case type, text, partialJSON = "partial_json" }
         }
     }
 }
 
 // MARK: - 公共工具
 
-/// 归一化 API 地址：去掉末尾斜杠，确保指向具体 endpoint。
-/// 若用户已填完整 endpoint（含 /chat/completions 或 /messages）则原样保留，
-/// 否则按协议补上路径。
+/// 消息 → 协议请求体。assistant 带 tool_calls 时输出对应协议的调用数组。
+private extension ChatMessage {
+    var protocolPayload: [String: Any] {
+        switch role {
+        case .tool:
+            return [
+                "role": "tool",
+                "tool_call_id": toolCallID ?? "",
+                "content": content
+            ]
+        case .assistant:
+            var payload: [String: Any] = ["role": "assistant", "content": content]
+            if let calls = toolCalls, !calls.isEmpty {
+                payload["tool_calls"] = calls.map { call in
+                    [
+                        "id": call.id,
+                        "type": "function",
+                        "function": ["name": call.name, "arguments": call.arguments]
+                    ] as [String: Any]
+                }
+            }
+            return payload
+        default:
+            return ["role": role.rawValue, "content": content]
+        }
+    }
+}
+
+/// 归一化 API 地址：去掉末尾斜杠。
 private func normalizedBaseURL(_ raw: String) -> String {
     var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     while url.hasSuffix("/") { url.removeLast() }

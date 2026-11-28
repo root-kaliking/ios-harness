@@ -6,17 +6,22 @@
 import Foundation
 import SwiftUI
 
-/// 对话页 ViewModel。管理流式追加、停止生成、撤销与分支式重新生成。
-/// 会话列表传入的消息由外部持有，这里通过绑定写回。
+/// 对话页 ViewModel。管理流式追加、停止生成、撤销、分支式重新生成，
+/// 以及「模型请求工具 → 执行 → 回填结果 → 再次请求」的多轮工具调用闭环。
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published var messages: [ChatMessage]
     @Published var isGenerating = false
     @Published var errorMessage: String?
+    /// 当前正在执行的工具名；UI 借此展示"正在调用工具 X"提示。
+    @Published var activeToolName: String?
 
     private let appState: AppState
     private let service = ChatService()
     private var streamTask: Task<Void, Never>?
+
+    /// 工具调用最大轮次，防止模型反复调用导致死循环。
+    private static let maxToolRounds = 8
 
     init(messages: [ChatMessage], appState: AppState) {
         self.messages = messages
@@ -39,7 +44,7 @@ final class ChatViewModel: ObservableObject {
             branchID: userMessage.branchID
         )
         messages.append(assistantMessage)
-        startStream(assistantID: assistantID, tools: tools)
+        startStream(assistantID: assistantID, tools: tools, branchID: userMessage.branchID)
     }
 
     /// 停止生成：取消消费任务与底层网络任务，保留已生成的部分内容。
@@ -48,6 +53,7 @@ final class ChatViewModel: ObservableObject {
         streamTask = nil
         service.cancel()
         isGenerating = false
+        activeToolName = nil
     }
 
     /// 撤销：删除最后一轮（assistant 及其之前的用户消息）。
@@ -61,83 +67,140 @@ final class ChatViewModel: ObservableObject {
     }
 
     /// 分支式重新生成：保留旧回复，用新的 branchID 追加一条回复并重新请求。
-    /// 旧回复不删除，数据层保留在历史中，UI 通过 branchID 区分（分支切换后续阶段做）。
+    /// 旧回复不删除，数据层保留在历史中（分支切换 UI 后续阶段做）。
     func regenerate(tools: [ToolDefinition]) {
         guard !isGenerating else { return }
-        // 找到最后一条 assistant 消息作为要重生的目标
         guard let lastAssistant = messages.last(where: { $0.role == .assistant }) else { return }
 
-        let newID = UUID()
-        let branched = ChatMessage(
-            id: newID,
-            role: .assistant,
-            content: "",
-            branchID: UUID() // 新分支
-        )
-        messages.append(branched)
-        // 上下文截到被重生 assistant 之前（不含它和它的分支）
         let context = Array(messages.prefix(while: { $0.id != lastAssistant.id }))
-        startStream(assistantID: newID, contextOverride: context, tools: tools)
+        let branchID = UUID()
+        let newID = UUID()
+        messages.append(ChatMessage(id: newID, role: .assistant, content: "", branchID: branchID))
+        startStream(assistantID: newID, contextOverride: context, tools: tools, branchID: branchID)
     }
 
-    // MARK: - 流式请求
+    // MARK: - 流式请求 + 工具调用闭环
 
     private func startStream(
         assistantID: UUID,
         contextOverride: [ChatMessage]? = nil,
-        tools: [ToolDefinition]
+        tools: [ToolDefinition],
+        branchID: UUID
     ) {
         guard let preset = appState.activePreset else {
             errorMessage = "请先配置模型预设。"
+            removeEmptyAssistant(assistantID)
             return
         }
         guard let keyName = preset.keychainKey,
               let apiKey = KeychainStore.load(forKey: keyName),
               !apiKey.isEmpty else {
             errorMessage = "该预设未配置有效密钥，请在「设置 → 密钥管理」检查。"
+            removeEmptyAssistant(assistantID)
             return
         }
 
-        let context = contextOverride ?? messages
         isGenerating = true
         errorMessage = nil
 
         streamTask?.cancel()
         service.cancel()
+
         streamTask = Task { [weak self] in
             guard let self else { return }
-            let stream = self.service.stream(
-                preset: preset,
-                messages: context,
-                systemPrompt: self.appState.systemPrompt,
-                apiKey: apiKey,
-                tools: tools
-            )
+
+            var currentAssistantID = assistantID
+            var context = contextOverride ?? self.messages
+            var rounds = 0
+
             do {
-                for try await delta in stream {
+                while rounds < Self.maxToolRounds {
                     try Task.checkCancellation()
-                    await MainActor.run {
-                        guard let index = self.messages.firstIndex(where: { $0.id == assistantID }) else { return }
-                        self.messages[index].content += delta
+                    rounds += 1
+
+                    let stream = self.service.stream(
+                        preset: preset,
+                        messages: context,
+                        systemPrompt: self.appState.systemPrompt,
+                        apiKey: apiKey,
+                        tools: tools
+                    )
+
+                    var pendingToolCalls: [ToolCall] = []
+                    for try await chunk in stream {
+                        try Task.checkCancellation()
+                        switch chunk {
+                        case .text(let delta):
+                            if let index = self.messages.firstIndex(where: { $0.id == currentAssistantID }) {
+                                self.messages[index].content += delta
+                            }
+                        case .toolCalls(let calls):
+                            pendingToolCalls = calls
+                        }
                     }
+
+                    // 没有工具调用 → 闭环结束
+                    if pendingToolCalls.isEmpty { break }
+
+                    // 把工具调用记录到当前 assistant 消息，供下一轮请求回填 tool_calls 历史
+                    if let index = self.messages.firstIndex(where: { $0.id == currentAssistantID }) {
+                        self.messages[index].toolCalls = pendingToolCalls
+                    }
+
+                    // 逐个执行工具，结果以 role=.tool 消息回填
+                    for call in pendingToolCalls {
+                        try Task.checkCancellation()
+                        self.activeToolName = call.name
+                        let result: ToolResult
+                        if let toolDef = tools.first(where: { $0.name == call.name }) {
+                            result = await ToolExecutor.execute(call, tool: toolDef)
+                        } else {
+                            result = ToolResult(
+                                callID: call.id,
+                                name: call.name,
+                                content: "工具执行失败：工具「\(call.name)」未在工具列表中定义或未启用。",
+                                isError: true
+                            )
+                        }
+                        self.messages.append(ChatMessage(
+                            role: .tool,
+                            content: result.content,
+                            branchID: branchID,
+                            toolCallID: result.callID,
+                            toolName: result.name
+                        ))
+                    }
+                    self.activeToolName = nil
+
+                    // 下一轮：新建 assistant 占位，以含 tool 结果的最新消息为上下文
+                    let nextID = UUID()
+                    self.messages.append(ChatMessage(id: nextID, role: .assistant, content: "", branchID: branchID))
+                    currentAssistantID = nextID
+                    context = self.messages
                 }
-                await MainActor.run {
-                    self.isGenerating = false
+
+                if rounds >= Self.maxToolRounds && self.activeToolName == nil {
+                    self.errorMessage = "工具调用已达上限（\(Self.maxToolRounds) 轮），已自动停止以避免循环。"
                 }
+                self.isGenerating = false
             } catch is CancellationError {
-                await MainActor.run {
-                    self.isGenerating = false
-                }
+                self.isGenerating = false
+                self.activeToolName = nil
             } catch {
-                await MainActor.run {
-                    self.isGenerating = false
-                    self.errorMessage = error.localizedDescription
-                    if let index = self.messages.firstIndex(where: { $0.id == assistantID }),
-                       self.messages[index].content.isEmpty {
-                        self.messages.remove(at: index)
-                    }
-                }
+                self.isGenerating = false
+                self.activeToolName = nil
+                self.errorMessage = error.localizedDescription
+                self.removeEmptyAssistant(currentAssistantID)
             }
+        }
+    }
+
+    /// 出错时移除仍为空的 assistant 占位，避免留下无意义气泡。
+    private func removeEmptyAssistant(_ id: UUID) {
+        if let index = messages.firstIndex(where: { $0.id == id }),
+           messages[index].content.isEmpty,
+           messages[index].toolCalls == nil {
+            messages.remove(at: index)
         }
     }
 

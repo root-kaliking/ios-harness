@@ -81,7 +81,12 @@ private struct ToolDraftView: View {
     }
 
     private var isValid: Bool {
-        !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
+        guard !draft.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        if draft.source == .remote {
+            let endpoint = draft.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
+            return endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://")
+        }
+        return true
     }
 
     var body: some View {
@@ -101,7 +106,7 @@ private struct ToolDraftView: View {
     }
 }
 
-/// 工具详情/编辑表单：名称、描述、来源、JSON Schema 入参。
+/// 工具详情/编辑表单：名称、描述、来源、JSON Schema 入参，远程工具另有调度配置。
 private struct ToolDetailView: View {
     @Binding var tool: ToolDefinition
 
@@ -126,12 +131,48 @@ private struct ToolDetailView: View {
                     .frame(minHeight: 120)
                     .textInputAutocapitalization(.never)
             } header: { Text("入参 JSON Schema") } footer: {
-                Text("骨架阶段仅做字符串编辑，后续接入 Schema 校验与 function calling 映射。")
+                Text("描述工具入参的标准 JSON Schema；模型据此生成调用参数。")
             }
 
             if tool.source == .remote {
                 Section {
-                    Label("远程工具执行时会向配置的地址发起 HTTP 请求，请确保目标可信。",
+                    TextField("HTTP 地址（https://…）", text: $tool.remoteEndpoint)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                    Picker("方法", selection: $tool.remoteMethod) {
+                        ForEach(ToolHTTPMethod.allCases) { method in
+                            Text(method.title).tag(method)
+                        }
+                    }
+                    Stepper("超时 \(Int(tool.remoteTimeout)) 秒", value: $tool.remoteTimeout, in: 5...300, step: 5)
+                } header: { Text("远程调度") } footer: {
+                    Text("请求体为 {\"arguments\": …}；GET 时参数附加到 URL query。")
+                }
+
+                Section {
+                    ForEach(Array(tool.remoteHeaders.keys.sorted()), id: \.self) { key in
+                        HStack {
+                            Text(key)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            TextField("值", text: Binding(
+                                get: { tool.remoteHeaders[key] ?? "" },
+                                set: { tool.remoteHeaders[key] = $0 }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 160)
+                        }
+                    }
+                    Button {
+                        addHeader()
+                    } label: {
+                        Label("添加请求头", systemImage: "plus")
+                    }
+                } header: { Text("自定义请求头") }
+
+                Section {
+                    Label("风险提示：远程工具会向上述地址发起 HTTP 请求并携带模型生成的参数。请仅配置你信任的主机，切勿指向可控执行命令的公开服务。执行结果会显示在对话中供审阅。",
                           systemImage: "exclamationmark.shield")
                         .font(.caption)
                         .foregroundStyle(.orange)
@@ -141,13 +182,39 @@ private struct ToolDetailView: View {
         .navigationTitle("工具详情")
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private func addHeader() {
+        let base = "X-Custom-Header"
+        var name = base
+        var index = 1
+        while tool.remoteHeaders[name] != nil {
+            name = "\(base)-\(index)"
+            index += 1
+        }
+        tool.remoteHeaders[name] = ""
+    }
 }
 
 extension ToolDefinition {
+    /// 首次启动的种子工具。本地工具名与 ToolExecutor 的内置实现严格对应。
     static let sampleData: [ToolDefinition] = [
-        ToolDefinition(name: "get_current_time", toolDescription: "获取当前时间", parametersSchema: "{}"),
-        ToolDefinition(name: "remote_exec", toolDescription: "在远程主机执行命令", source: .remote,
-                       parametersSchema: "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}}}")
+        ToolDefinition(
+            name: "get_current_time",
+            toolDescription: "获取当前时间（ISO 8601）。可选参数 timezone 文本仅作标注。",
+            parametersSchema: "{\"type\":\"object\",\"properties\":{\"timezone\":{\"type\":\"string\",\"description\":\"时区标注\"}}}"
+        ),
+        ToolDefinition(
+            name: "echo",
+            toolDescription: "回显传入的 text 字段，用于验证工具调用链路是否通畅。",
+            parametersSchema: "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}"
+        ),
+        ToolDefinition(
+            name: "remote_exec",
+            toolDescription: "在远程主机执行命令（需自行配置可信 endpoint）。",
+            source: .remote,
+            parametersSchema: "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
+            remoteEndpoint: ""
+        )
     ]
 }
 

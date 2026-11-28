@@ -11,7 +11,6 @@ import SwiftData
 
 // MARK: - 会话实体
 
-/// 会话实体。与 ChatSession 对应，消息用级联删除关系持有。
 @available(iOS 17.0, *)
 @Model
 final class SessionEntity {
@@ -44,7 +43,8 @@ final class SessionEntity {
 
 // MARK: - 消息实体
 
-/// 消息实体。与 ChatMessage 对应，branchID 支持分支式重新生成。
+/// 消息实体。toolCalls 序列化为 JSON Data；新增字段均带默认值，
+/// SwiftData 自动轻量迁移可为存量库补列（无需自定义 MigrationStage）。
 @available(iOS 17.0, *)
 @Model
 final class MessageEntity {
@@ -53,6 +53,9 @@ final class MessageEntity {
     var content: String
     var createdAt: Date
     var branchID: UUID
+    var toolCallsData: Data
+    var toolCallID: String?
+    var toolName: String?
     var session: SessionEntity?
 
     init(
@@ -61,6 +64,9 @@ final class MessageEntity {
         content: String,
         createdAt: Date = Date(),
         branchID: UUID = UUID(),
+        toolCallsData: Data = Data(),
+        toolCallID: String? = nil,
+        toolName: String? = nil,
         session: SessionEntity? = nil
     ) {
         self.id = id
@@ -68,6 +74,9 @@ final class MessageEntity {
         self.content = content
         self.createdAt = createdAt
         self.branchID = branchID
+        self.toolCallsData = toolCallsData
+        self.toolCallID = toolCallID
+        self.toolName = toolName
         self.session = session
     }
 
@@ -75,11 +84,19 @@ final class MessageEntity {
         get { MessageRole(rawValue: roleRaw) ?? .assistant }
         set { roleRaw = newValue.rawValue }
     }
+
+    var toolCalls: [ToolCall]? {
+        get {
+            guard !toolCallsData.isEmpty,
+                  let calls = try? JSONDecoder().decode([ToolCall].self, from: toolCallsData) else { return nil }
+            return calls
+        }
+        set { toolCallsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
 }
 
 // MARK: - 模型预设实体
 
-/// 模型预设实体。keychainKey 只存引用名，不存密钥明文。
 @available(iOS 17.0, *)
 @Model
 final class ModelPresetEntity {
@@ -89,7 +106,6 @@ final class ModelPresetEntity {
     var baseURL: String
     var modelName: String
     var keychainKey: String?
-    /// 自定义请求头序列化为 JSON Data（SwiftData 不直接支持 Dictionary 存储）。
     var customHeadersData: Data
     var connectTimeout: Double
     var readTimeout: Double
@@ -122,18 +138,13 @@ final class ModelPresetEntity {
     }
 
     var customHeaders: [String: String] {
-        get {
-            (try? JSONDecoder().decode([String: String].self, from: customHeadersData)) ?? [:]
-        }
-        set {
-            customHeadersData = (try? JSONEncoder().encode(newValue)) ?? Data()
-        }
+        get { (try? JSONDecoder().decode([String: String].self, from: customHeadersData)) ?? [:] }
+        set { customHeadersData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
 }
 
 // MARK: - 工具定义实体
 
-/// 工具定义实体。与 ToolDefinition 对应。
 @available(iOS 17.0, *)
 @Model
 final class ToolDefinitionEntity {
@@ -143,6 +154,10 @@ final class ToolDefinitionEntity {
     var sourceRaw: String
     var parametersSchema: String
     var isEnabled: Bool
+    var remoteEndpoint: String
+    var remoteMethodRaw: String
+    var remoteHeadersData: Data
+    var remoteTimeout: Double
 
     init(
         id: UUID = UUID(),
@@ -150,7 +165,11 @@ final class ToolDefinitionEntity {
         toolDescription: String = "",
         sourceRaw: String = ToolSource.local.rawValue,
         parametersSchema: String = "{}",
-        isEnabled: Bool = true
+        isEnabled: Bool = true,
+        remoteEndpoint: String = "",
+        remoteMethodRaw: String = ToolHTTPMethod.post.rawValue,
+        remoteHeadersData: Data = Data(),
+        remoteTimeout: Double = 30
     ) {
         self.id = id
         self.name = name
@@ -158,27 +177,41 @@ final class ToolDefinitionEntity {
         self.sourceRaw = sourceRaw
         self.parametersSchema = parametersSchema
         self.isEnabled = isEnabled
+        self.remoteEndpoint = remoteEndpoint
+        self.remoteMethodRaw = remoteMethodRaw
+        self.remoteHeadersData = remoteHeadersData
+        self.remoteTimeout = remoteTimeout
     }
 
     var source: ToolSource {
         get { ToolSource(rawValue: sourceRaw) ?? .local }
         set { sourceRaw = newValue.rawValue }
     }
+
+    var remoteMethod: ToolHTTPMethod {
+        get { ToolHTTPMethod(rawValue: remoteMethodRaw) ?? .post }
+        set { remoteMethodRaw = newValue.rawValue }
+    }
+
+    var remoteHeaders: [String: String] {
+        get { (try? JSONDecoder().decode([String: String].self, from: remoteHeadersData)) ?? [:] }
+        set { remoteHeadersData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
 }
 
 // MARK: - Schema 版本与迁移计划
 
-/// 当前 schema 版本 V1。后续结构变更新增 V2 并在 migrationPlan 中登记阶段。
+/// 当前 schema 版本。后续结构变更新增 VersionedSchema 并在迁移计划登记阶段。
 @available(iOS 17.0, *)
 enum ISHSchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
-
     static var models: [any PersistentModel.Type] {
         [SessionEntity.self, MessageEntity.self, ModelPresetEntity.self, ToolDefinitionEntity.self]
     }
 }
 
-/// 迁移计划骨架。V1 为初始版本无需迁移阶段；后续按轻量迁移追加。
+/// 迁移计划骨架。新增带默认值的属性由 SwiftData 自动轻量迁移处理；
+/// 未来若有字段删除/重命名等复杂变更，在此追加 VersionedSchema 与 MigrationStage。
 @available(iOS 17.0, *)
 enum ISHMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { [ISHSchemaV1.self] }

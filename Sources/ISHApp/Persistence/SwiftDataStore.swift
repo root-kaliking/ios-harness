@@ -13,20 +13,18 @@ final class SwiftDataStore: SessionStoring {
     private let context: ModelContext
 
     init() {
+        let schema = Schema(versionedSchema: ISHSchemaV1.self)
         do {
-            let schema = Schema(versionedSchema: ISHSchemaV1.self)
             container = try ModelContainer(
                 for: schema,
                 migrationPlan: ISHMigrationPlan.self,
                 configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
             )
-            context = ModelContext(container)
         } catch {
             // 容器创建失败时退化为内存容器，保证 App 不崩溃
-            let schema = Schema(versionedSchema: ISHSchemaV1.self)
             container = try! ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-            context = ModelContext(container)
         }
+        context = ModelContext(container)
     }
 
     // MARK: - 会话
@@ -45,7 +43,10 @@ final class SwiftDataStore: SessionStoring {
                         role: $0.role,
                         content: $0.content,
                         createdAt: $0.createdAt,
-                        branchID: $0.branchID
+                        branchID: $0.branchID,
+                        toolCalls: $0.toolCalls,
+                        toolCallID: $0.toolCallID,
+                        toolName: $0.toolName
                     ) }
                 return ChatSession(
                     id: entity.id,
@@ -68,7 +69,6 @@ final class SwiftDataStore: SessionStoring {
             let existing = try context.fetch(descriptor)
             let incomingIDs = Set(sessions.map { $0.id })
 
-            // 删除已被移除的会话（级联删除其消息）
             for entity in existing where !incomingIDs.contains(entity.id) {
                 context.delete(entity)
             }
@@ -98,8 +98,11 @@ final class SwiftDataStore: SessionStoring {
                         content: message.content,
                         createdAt: message.createdAt,
                         branchID: message.branchID,
+                        toolCallID: message.toolCallID,
+                        toolName: message.toolName,
                         session: entity
                     )
+                    messageEntity.toolCalls = message.toolCalls
                     context.insert(messageEntity)
                     return messageEntity
                 }
@@ -188,7 +191,11 @@ final class SwiftDataStore: SessionStoring {
                     toolDescription: entity.toolDescription,
                     source: entity.source,
                     parametersSchema: entity.parametersSchema,
-                    isEnabled: entity.isEnabled
+                    isEnabled: entity.isEnabled,
+                    remoteEndpoint: entity.remoteEndpoint,
+                    remoteMethod: entity.remoteMethod,
+                    remoteHeaders: entity.remoteHeaders,
+                    remoteTimeout: entity.remoteTimeout
                 )
             }
         } catch {
@@ -217,6 +224,10 @@ final class SwiftDataStore: SessionStoring {
                 entity.source = tool.source
                 entity.parametersSchema = tool.parametersSchema
                 entity.isEnabled = tool.isEnabled
+                entity.remoteEndpoint = tool.remoteEndpoint
+                entity.remoteMethod = tool.remoteMethod
+                entity.remoteHeaders = tool.remoteHeaders
+                entity.remoteTimeout = tool.remoteTimeout
             }
             try context.save()
         } catch {

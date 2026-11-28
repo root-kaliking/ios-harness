@@ -17,13 +17,16 @@ struct ChatView: View {
     @State private var showError = false
     @FocusState private var isInputFocused: Bool
 
-    /// 工具列表在工具调用阶段接入；此处先空数组，保证接口预留。
-    private let tools: [ToolDefinition] = []
+    /// 只把已启用的工具交给模型，避免把关闭的工具暴露给 function calling。
+    private var tools: [ToolDefinition] { appState.tools.filter { $0.isEnabled } }
 
     var body: some View {
         VStack(spacing: 0) {
             messageList
             Divider()
+            if let toolName = viewModel.activeToolName {
+                toolActivityBanner(toolName)
+            }
             inputBar
         }
         .navigationTitle("对话")
@@ -62,13 +65,30 @@ struct ChatView: View {
         ScrollView {
             LazyVStack(spacing: 16) {
                 ForEach(viewModel.messages) { message in
-                    MessageBubble(message: message, isStreaming: viewModel.isGenerating && viewModel.messages.last?.id == message.id)
+                    MessageBubble(
+                        message: message,
+                        isStreaming: viewModel.isGenerating && viewModel.messages.last?.id == message.id
+                    )
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// 工具执行期间的提示条：明确告诉用户正在调用哪个工具（含远程调度风险提示）。
+    private func toolActivityBanner(_ toolName: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+            Text("正在调用工具：\(toolName)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.1))
     }
 
     private var inputBar: some View {
@@ -143,7 +163,8 @@ struct ChatView: View {
     }
 }
 
-/// 单条消息气泡。用户消息右对齐填充强调色，AI 消息左对齐用 Markdown 渲染。
+/// 单条消息气泡。用户消息右对齐填充强调色，AI 消息左对齐用 Markdown 渲染；
+/// tool 消息以系统卡片样式展示工具名与执行结果。
 private struct MessageBubble: View {
     let message: ChatMessage
     let isStreaming: Bool
@@ -153,12 +174,16 @@ private struct MessageBubble: View {
             if message.role == .user { Spacer(minLength: 48) }
 
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
-                content
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(bubbleBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                if message.role == .tool {
+                    toolCard
+                } else {
+                    content
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(bubbleBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
 
                 HStack(spacing: 6) {
                     Text(message.createdAt, style: .time)
@@ -173,6 +198,32 @@ private struct MessageBubble: View {
 
             if message.role != .user { Spacer(minLength: 48) }
         }
+    }
+
+    /// 工具结果卡片。展示工具名、状态与返回内容，供用户审阅远程调度结果。
+    private var toolCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label {
+                Text(message.toolName ?? "工具")
+                    .font(.caption.weight(.semibold))
+            } icon: {
+                Image(systemName: "wrench.and.screwdriver")
+            }
+            .foregroundStyle(.orange)
+
+            Text(message.content)
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(uiColor: .tertiarySystemBackground))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder

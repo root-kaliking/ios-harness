@@ -28,15 +28,16 @@
 │   │   └── PromptTemplate.swift  # 快捷指令模板
 │   ├── Persistence/              # 持久化（双轨：iOS 17+ SwiftData / iOS 16 JSON）
 │   │   ├── StoreProtocol.swift   # 统一存储协议 + 工厂
-│   │   ├── SwiftDataSchema.swift # @Model 实体 + VersionedSchema/迁移计划
+│   │   ├── SwiftDataSchema.swift # @Model 实体 + VersionedSchema/迁移计划骨架
 │   │   ├── SwiftDataStore.swift  # iOS 17+ 实现
 │   │   ├── JSONFileStore.swift   # iOS 16 fallback
 │   │   └── SessionExportDocument.swift # 版本化 JSON 导入导出
-│   ├── Services/                 # 网络与密钥
+│   ├── Services/                 # 网络、密钥与工具执行
 │   │   ├── APIError.swift        # 统一错误类型
 │   │   ├── SSEParser.swift       # 原生 SSE 解析器（零依赖）
-│   │   ├── LLMProvider.swift     # OpenAI / Anthropic 双协议适配
+│   │   ├── LLMProvider.swift     # OpenAI / Anthropic 双协议适配（含 tool_calls 解析）
 │   │   ├── ChatService.swift     # URLSession 流式请求 + 取消
+│   │   ├── ToolExecutor.swift    # 工具执行器：本地内置工具 + 远程 HTTP 调度
 │   │   └── KeychainStore.swift   # Keychain 密钥存储
 │   ├── ViewModels/
 │   │   └── ChatViewModel.swift   # 流式追加 / 停止 / 撤销 / 分支重生成
@@ -68,10 +69,10 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 
 1. ✅ 页面骨架
 2. ✅ 对话流式接口：原生 SSE 流式、双协议、停止生成、撤销、分支重生成、Keychain
-3. ✅ 会话持久化 + 导入导出（当前）：双轨存储、VersionedSchema/迁移计划、会话增删改查归档、版本化 JSON 导入导出
-4. 模型配置增强
-5. 工具调用
-6. 其他附属功能
+3. ✅ 会话持久化 + 导入导出：双轨存储、VersionedSchema/迁移计划、会话增删改查归档、版本化 JSON 导入导出
+4. ✅ 模型配置增强：多预设增删改切、超时、自定义请求头、密钥引用
+5. ✅ 工具调用 + 远程调度（当前）：function calling 解析、多轮执行闭环、本地内置工具、远程 HTTP 调度、风险提示
+6. 其他附属功能：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
 
 ## 持久化说明
 
@@ -87,6 +88,15 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 - **配置**：API 地址、模型名、协议、连接/读取超时、自定义请求头均可在模型配置页编辑；密钥从 Keychain 读取，仅存引用名。
 - **交互**：逐 token 追加、打字指示、"停止生成"真正中断底层网络任务；撤销删除最后一轮；重新生成保留旧回复并新建分支 ID。
 - **前置条件**：需先在「密钥管理」添加密钥，并在「模型配置」把预设的密钥引用指向它、填好 API 地址与模型名。
+
+## 工具调用说明
+
+- **闭环流程**：模型在流中返回 `tool_calls` → 逐条执行 → 以 `role: tool` 消息回填上下文 → 发起下一轮请求；最多 8 轮，防止循环调用。中间状态在对话页以工具卡片展示。
+- **双协议**：OpenAI 兼容解析 `delta.tool_calls`（分片按 index 拼接）；Anthropic 解析 `content_block_start` 的 `tool_use` 与 `content_block_delta` 的 `input_json_delta`。历史消息回填时按各自协议生成 `tool_calls` / `tool_result`。
+- **本地工具**：内置只读、无副作用的 `get_current_time`、`echo`；工具名须与 `ToolExecutor` 的实现一致，未实现的调用会返回明确的失败结果。
+- **远程调度**：在工具编辑页把来源设为「远程调度」，填写 endpoint（仅 http/https）、方法、请求头、超时。请求体为 `{"arguments": …}`，GET 时参数附加到 URL query；响应优先按 JSON 原文回传给模型（截断 16KB）。
+- **风险提示**：远程工具会向外部主机发起请求并携带模型生成的参数。工具列表页与详情页均有显著警告，执行结果在对话中可审阅。请仅配置可信主机，切勿指向可执行任意命令的公开服务。
+- **开关生效**：只有「启用」的工具才会加入 `tools` 声明；关闭的工具不会暴露给模型。
 
 ## 许可证
 
