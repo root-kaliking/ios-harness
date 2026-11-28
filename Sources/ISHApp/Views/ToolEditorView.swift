@@ -44,7 +44,7 @@ struct ToolEditorView: View {
                 }
             } header: {
                 Text("工具列表")
-            } footer: {
+            } header: { Text("基本信息") } footer: {
                 Label("远程调度工具会向外部主机发起请求，请仅在你信任的环境启用。",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
@@ -89,7 +89,7 @@ private struct ToolDraftView: View {
     var body: some View {
         ToolDetailView(tool: $draft)
             .navigationTitle("新增工具")
-            .toolbar {
+            .ishToolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
@@ -109,7 +109,7 @@ private struct ToolDetailView: View {
 
     var body: some View {
         Form {
-            Section("基本信息") {
+            Section {
                 TextField("工具名称", text: $tool.name)
                     .textInputAutocapitalization(.never)
                 TextField("描述", text: $tool.toolDescription, axis: .vertical)
@@ -122,12 +122,12 @@ private struct ToolDetailView: View {
                 Toggle("启用", isOn: $tool.isEnabled)
             }
 
-            Section("入参 JSON Schema") {
+            Section {
                 TextEditor(text: $tool.parametersSchema)
                     .font(.system(.caption, design: .monospaced))
                     .frame(minHeight: 120)
                     .textInputAutocapitalization(.never)
-            } footer: {
+            } header: { Text("入参 JSON Schema") } footer: {
                 Text("骨架阶段仅做字符串编辑，后续接入 Schema 校验与 function calling 映射。")
             }
 

@@ -38,7 +38,7 @@ struct KeyManagementView: View {
                 }
             } header: {
                 Text("已保存的密钥")
-            } footer: {
+            } header: { Text("密钥信息") } footer: {
                 Text("密钥使用系统钥匙串加密存储，应用内不保存明文，仅保留引用标识。")
             }
 
@@ -103,7 +103,7 @@ private struct AddKeyView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("密钥信息") {
+                Section {
                     TextField("标识名称", text: $name)
                         .textInputAutocapitalization(.never)
                         .onChange(of: name) { _, newValue in
@@ -111,7 +111,7 @@ private struct AddKeyView: View {
                         }
                     SecureField("密钥内容", text: $secret)
                         .textInputAutocapitalization(.never)
-                }
+            }
                 Section {
                     Text("密钥内容将写入系统钥匙串，不会出现在会话或导出文件中。")
                         .font(.caption)
@@ -120,7 +120,7 @@ private struct AddKeyView: View {
             }
             .navigationTitle("添加密钥")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .ishToolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }

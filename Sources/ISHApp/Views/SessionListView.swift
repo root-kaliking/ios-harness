@@ -61,7 +61,7 @@ struct SessionListView: View {
             }
         }
         .searchable(text: $searchText, prompt: "搜索会话")
-        .toolbar {
+        .ishToolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {

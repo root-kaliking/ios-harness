@@ -48,11 +48,11 @@ struct ModelConfigView: View {
                 }
             } header: {
                 Text("模型预设")
-            } footer: {
+            } header: { Text("当前预设详情") } footer: {
                 Text("点击预设切换当前使用的模型。左滑可编辑或删除。")
             }
 
-            Section("当前预设详情") {
+            Section {
                 if let current = appState.activePreset {
                     LabeledContent("API 地址", value: current.baseURL.isEmpty ? "未配置" : current.baseURL)
                     LabeledContent("模型名称", value: current.modelName.isEmpty ? "未配置" : current.modelName)
@@ -110,7 +110,7 @@ private struct ModelPresetEditView: View {
 
     var body: some View {
         Form {
-            Section("基本信息") {
+            Section {
                 TextField("预设名称", text: $draft.name)
                     .textInputAutocapitalization(.never)
                 Picker("协议", selection: $draft.apiProtocol) {
@@ -118,19 +118,19 @@ private struct ModelPresetEditView: View {
                         Text(proto.title).tag(proto)
                     }
                 }
-            }
+            } header: { Text("基本信息") }
 
-            Section("服务配置") {
+            Section {
                 TextField("API 地址（含完整 endpoint）", text: $draft.baseURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 TextField("模型名称", text: $draft.modelName)
                     .textInputAutocapitalization(.never)
-            } footer: {
+            } header: { Text("服务配置") } footer: {
                 Text("OpenAI 兼容填到 /v1/chat/completions；Anthropic 填到 /v1/messages。")
             }
 
-            Section("密钥") {
+            Section {
                 Picker("API 密钥", selection: $draft.keychainKey) {
                     Text("未配置").tag(nil as String?)
                     ForEach(keyNames, id: \.self) { name in
@@ -142,14 +142,14 @@ private struct ModelPresetEditView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            }
+            } header: { Text("密钥") }
 
-            Section("超时（秒）") {
+            Section {
                 Stepper("连接超时 \(Int(draft.connectTimeout))", value: $draft.connectTimeout, in: 1...60)
                 Stepper("读取超时 \(Int(draft.readTimeout))", value: $draft.readTimeout, in: 10...600, step: 10)
-            }
+            } header: { Text("超时（秒）") }
 
-            Section("自定义请求头") {
+            Section {
                 ForEach(Array(draft.customHeaders.keys.sorted()), id: \.self) { key in
                     HStack {
                         Text(key)
@@ -169,13 +169,13 @@ private struct ModelPresetEditView: View {
                 } label: {
                     Label("添加请求头", systemImage: "plus")
                 }
-            } footer: {
+            } header: { Text("自定义请求头") } footer: {
                 Text("Content-Type / Authorization / x-api-key 等保留字段不可覆盖。")
             }
         }
         .navigationTitle("编辑预设")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .ishToolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消") { dismiss() }
             }

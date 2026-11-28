@@ -28,7 +28,7 @@ struct ChatView: View {
         }
         .navigationTitle("对话")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .ishToolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {

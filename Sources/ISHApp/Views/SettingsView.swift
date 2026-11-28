@@ -19,15 +19,15 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section("外观") {
+            Section {
                 Picker("主题", selection: $appState.theme) {
                     ForEach(ThemePreference.allCases) { theme in
                         Text(theme.title).tag(theme)
                     }
                 }
-            }
+            } header: { Text("外观") }
 
-            Section("模型与密钥") {
+            Section {
                 NavigationLink {
                     ModelConfigView()
                 } label: {
@@ -39,9 +39,9 @@ struct SettingsView: View {
                     Label("密钥管理", systemImage: "key.fill")
                         .foregroundStyle(.primary)
                 }
-            }
+            } header: { Text("模型与密钥") }
 
-            Section("对话") {
+            Section {
                 NavigationLink {
                     SystemPromptEditView(prompt: Binding(
                         get: { appState.systemPrompt },
@@ -50,9 +50,9 @@ struct SettingsView: View {
                 } label: {
                     Label("系统提示词", systemImage: "text.bubble")
                 }
-            }
+            } header: { Text("对话") }
 
-            Section("数据") {
+            Section {
                 Button {
                     exportSessions()
                 } label: {
@@ -70,7 +70,7 @@ struct SettingsView: View {
                 } label: {
                     Label("清除全部会话", systemImage: "trash")
                 }
-            } footer: {
+            } header: { Text("数据") } footer: {
                 Text("导出文件含会话与消息，不含 API 密钥。导入将追加到现有会话。")
             }
 
@@ -90,7 +90,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showKeyManagement) {
             NavigationStack {
                 KeyManagementView()
-                    .toolbar {
+                    .ishToolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("完成") { showKeyManagement = false }
                         }
@@ -100,7 +100,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showAbout) {
             NavigationStack {
                 AboutView()
-                    .toolbar {
+                    .ishToolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("完成") { showAbout = false }
                         }
@@ -201,7 +201,7 @@ private struct SystemPromptEditView: View {
         }
         .navigationTitle("系统提示词")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .ishToolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     prompt = draft
