@@ -103,12 +103,17 @@ jobs:
           # 传 RUNNER_TEMP 目录，xcodegen 会在其中按 spec 的 name 生成 ISH.xcodeproj。
           xcodegen generate --spec "$RUNNER_TEMP/project.yml" --project "$RUNNER_TEMP"
           test -d "$RUNNER_TEMP/ISH.xcodeproj" || { echo "xcodeproj not generated"; exit 1; }
+          # Xcode 16 在 WMO(-Owholemodule)/-O 下对 SwiftUI 的
+          # Section(字符串)/toolbar{} 重载会误报歧义；这里显式关闭 WMO、
+          # 把优化级别降为 -Onone，类型检查即可正常通过。命令行参数优先级最高。
           xcodebuild archive \
             -project "$RUNNER_TEMP/ISH.xcodeproj" \
             -scheme "$SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/ISH.xcarchive" \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            SWIFT_WHOLE_MODULE_OPTIMIZATION=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO
