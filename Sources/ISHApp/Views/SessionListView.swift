@@ -6,15 +6,16 @@
 import SwiftUI
 
 /// 会话列表主页：搜索、新建、重命名、删除、归档、批量操作入口。
-/// 骨架阶段用本地示例数据，交互仅搭结构，持久化阶段接 SwiftData。
+/// 数据源来自 AppState（iOS 17+ SwiftData / iOS 16 JSON 文件）。
 struct SessionListView: View {
     @EnvironmentObject private var appState: AppState
     @State private var searchText = ""
     @State private var showArchived = false
-    @State private var sessions: [ChatSession] = ChatSession.sampleData
+    @State private var renaming: ChatSession?
+    @State private var renameText = ""
 
     private var filtered: [ChatSession] {
-        let base = sessions.filter { $0.isArchived == showArchived }
+        let base = appState.sessions.filter { $0.isArchived == showArchived }
         guard !searchText.isEmpty else { return base }
         return base.filter { $0.title.localizedCaseInsensitiveContains(searchText) }
     }
@@ -38,8 +39,14 @@ struct SessionListView: View {
                         .tint(.orange)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button {
+                            rename(session)
+                        } label: {
+                            Label("重命名", systemImage: "pencil")
+                        }
+                        .tint(.blue)
                         Button(role: .destructive) {
-                            delete(session)
+                            appState.deleteSession(id: session.id)
                         } label: {
                             Label("删除", systemImage: "trash")
                         }
@@ -49,14 +56,8 @@ struct SessionListView: View {
         }
         .navigationTitle("会话")
         .navigationDestination(for: UUID.self) { id in
-            if let index = sessions.firstIndex(where: { $0.id == id }) {
-                ChatSessionContainer(
-                    session: Binding(
-                        get: { sessions[index] },
-                        set: { sessions[index] = $0 }
-                    ),
-                    appState: appState
-                )
+            if let session = appState.sessions.first(where: { $0.id == id }) {
+                ChatSessionContainer(session: session, appState: appState)
             }
         }
         .searchable(text: $searchText, prompt: "搜索会话")
@@ -81,11 +82,29 @@ struct SessionListView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    createSession()
+                    _ = appState.createSession()
                 } label: {
                     Image(systemName: "square.and.pencil")
                 }
                 .accessibilityLabel("新建会话")
+            }
+        }
+        .alert("重命名会话", isPresented: Binding(
+            get: { renaming != nil },
+            set: { if !$0 { renaming = nil } }
+        )) {
+            TextField("会话标题", text: $renameText)
+            Button("取消", role: .cancel) { renaming = nil }
+            Button("保存") {
+                if var session = renaming {
+                    let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        session.title = trimmed
+                        session.updatedAt = Date()
+                        appState.updateSession(session)
+                    }
+                }
+                renaming = nil
             }
         }
     }
@@ -107,21 +126,20 @@ struct SessionListView: View {
         .padding(.vertical, 48)
     }
 
-    private func createSession() {
-        withAnimation { sessions.insert(ChatSession(), at: 0) }
-    }
-
-    private func delete(_ session: ChatSession) {
-        withAnimation { sessions.removeAll { $0.id == session.id } }
-    }
-
     private func toggleArchive(_ session: ChatSession) {
-        guard let index = sessions.firstIndex(where: { $0.id == session.id }) else { return }
-        withAnimation { sessions[index].isArchived.toggle() }
+        var updated = session
+        updated.isArchived.toggle()
+        updated.updatedAt = Date()
+        appState.updateSession(updated)
+    }
+
+    private func rename(_ session: ChatSession) {
+        renaming = session
+        renameText = session.title
     }
 }
 
-/// 会话行。骨架阶段用静态时间戳展示，后续接相对时间格式化。
+/// 会话行。
 private struct SessionRow: View {
     let session: ChatSession
 
@@ -139,18 +157,17 @@ private struct SessionRow: View {
     }
 }
 
-/// 会话容器：持有 ChatViewModel，并把消息变化写回会话列表的数据源。
-/// 持久化阶段将把 session 换成 SwiftData @Model，此处绑定逻辑可保留。
+/// 会话容器：持有 ChatViewModel，并把消息变化写回 AppState 持久化。
 private struct ChatSessionContainer: View {
-    @Binding var session: ChatSession
+    let session: ChatSession
     let appState: AppState
     @StateObject private var viewModel: ChatViewModel
 
-    init(session: Binding<ChatSession>, appState: AppState) {
-        self._session = session
+    init(session: ChatSession, appState: AppState) {
+        self.session = session
         self.appState = appState
         _viewModel = StateObject(
-            wrappedValue: ChatViewModel(messages: session.wrappedValue.messages, appState: appState)
+            wrappedValue: ChatViewModel(messages: session.messages, appState: appState)
         )
     }
 
@@ -158,26 +175,10 @@ private struct ChatSessionContainer: View {
         ChatView(sessionID: session.id, viewModel: viewModel)
             .environmentObject(appState)
             .onChange(of: viewModel.messages) { _, newMessages in
-                session.messages = newMessages
-                session.updatedAt = Date()
+                appState.updateMessages(newMessages, for: session.id)
             }
             .onDisappear { viewModel.cleanup() }
     }
-}
-
-extension ChatSession {
-    static let sampleData: [ChatSession] = [
-        ChatSession(title: "SwiftUI 性能优化", messages: [
-            ChatMessage(role: .user, content: "如何优化 List 的滚动性能？"),
-            ChatMessage(role: .assistant, content: "可以从减少视图重建、使用 `id` 稳定标识、避免行的复杂计算等方面入手……")
-        ]),
-        ChatSession(title: "旅行计划", messages: [
-            ChatMessage(role: .user, content: "帮我规划一个三天两夜的行程")
-        ]),
-        ChatSession(title: "架构讨论", isArchived: true, messages: [
-            ChatMessage(role: .user, content: "MVVM 和 TCA 该如何取舍？")
-        ])
-    ]
 }
 
 #Preview {

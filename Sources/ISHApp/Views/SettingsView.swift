@@ -9,10 +9,12 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @State private var showClearConfirm = false
-    @State private var showExport = false
     @State private var showImport = false
     @State private var showKeyManagement = false
     @State private var showAbout = false
+    @State private var exportURL: URL?
+    @State private var importMessage: String?
+    @State private var showImportResult = false
 
     var body: some View {
         List {
@@ -51,7 +53,7 @@ struct SettingsView: View {
 
             Section("数据") {
                 Button {
-                    showExport = true
+                    exportSessions()
                 } label: {
                     Label("导出会话 JSON", systemImage: "square.and.arrow.up")
                         .foregroundStyle(.primary)
@@ -67,6 +69,8 @@ struct SettingsView: View {
                 } label: {
                     Label("清除全部会话", systemImage: "trash")
                 }
+            } footer: {
+                Text("导出文件含会话与消息，不含 API 密钥。导入将追加到现有会话。")
             }
 
             Section {
@@ -102,17 +106,67 @@ struct SettingsView: View {
                     }
             }
         }
-        .sheet(isPresented: $showExport) {
-            ExportPlaceholderView()
+        .sheet(item: $exportURL) { url in
+            ExportActivityView(url: url)
         }
-        .sheet(isPresented: $showImport) {
-            ImportPlaceholderView()
+        .fileImporter(
+            isPresented: $showImport,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            handleImport(result)
+        }
+        .alert("导入结果", isPresented: $showImportResult) {
+            Button("好的", role: .cancel) { }
+        } message: {
+            Text(importMessage ?? "")
         }
         .alert("确认清除全部会话", isPresented: $showClearConfirm) {
             Button("取消", role: .cancel) { }
-            Button("清除", role: .destructive) { }
+            Button("清除", role: .destructive) {
+                appState.replaceSessions([])
+            }
         } message: {
             Text("此操作将删除所有会话，不可撤销。建议先导出备份。")
+        }
+    }
+
+    private func exportSessions() {
+        do {
+            let data = try SessionTransferService.exportData(sessions: appState.sessions)
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ISH-sessions-\(ISO8601DateFormatter().string(from: Date())).json")
+            try data.write(to: url, options: .atomic)
+            exportURL = url
+        } catch {
+            importMessage = "导出失败：\(error.localizedDescription)"
+            showImportResult = true
+        }
+    }
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            importMessage = "无法读取文件：\(error.localizedDescription)"
+            showImportResult = true
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                let imported = try SessionTransferService.importData(data)
+                var existing = appState.sessions
+                // 按 id 去重：已存在的跳过，新增的追加
+                let existingIDs = Set(existing.map { $0.id })
+                let newSessions = imported.filter { !existingIDs.contains($0.id) }
+                existing.insert(contentsOf: newSessions, at: 0)
+                appState.replaceSessions(existing)
+                importMessage = "成功导入 \(newSessions.count) 个会话（跳过 \(imported.count - newSessions.count) 个重复）。"
+            } catch {
+                importMessage = "导入失败：\(error.localizedDescription)"
+            }
+            showImportResult = true
         }
     }
 }
@@ -155,58 +209,20 @@ private struct SystemPromptEditView: View {
 }
 
 /// 导入导出占位：下一阶段接版本化 JSON + 系统分享面板 / 文件选择器。
-private struct ExportPlaceholderView: View {
+/// 系统分享面板：用 UIActivityViewController 分享导出的 JSON 文件。
+private struct ExportActivityView: UIViewControllerRepresentable {
+    let url: URL
     @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.secondary)
-                Text("导出会话 JSON")
-                    .font(.headline)
-                Text("骨架阶段：下一阶段接入版本化 JSON 导出与系统分享面板。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-            }
-            .navigationTitle("导出")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-    }
-}
 
-private struct ImportPlaceholderView: View {
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Image(systemName: "square.and.arrow.down")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.secondary)
-                Text("导入会话 JSON")
-                    .font(.headline)
-                Text("骨架阶段：下一阶段接入文件选择器与 schema 版本校验。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-            }
-            .navigationTitle("导入")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            dismiss()
         }
+        return controller
     }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 #Preview {

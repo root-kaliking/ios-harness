@@ -8,15 +8,19 @@ import SwiftUI
 /// 工具定义编辑页：工具列表、新增/编辑、开关。
 /// 风险提示：远程调度工具会向外部主机发起请求，需明确提示用户。
 struct ToolEditorView: View {
-    @State private var tools: [ToolDefinition] = ToolDefinition.sampleData
+    @EnvironmentObject private var appState: AppState
     @State private var editing: ToolDefinition?
 
     var body: some View {
         List {
             Section {
-                ForEach($tools) { $tool in
+                ForEach(appState.tools.indices, id: \.self) { index in
+                    let tool = appState.tools[index]
                     NavigationLink {
-                        ToolDetailView(tool: $tool)
+                        ToolDetailView(tool: Binding(
+                            get: { appState.tools[index] },
+                            set: { appState.upsertTool($0) }
+                        ))
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
@@ -27,13 +31,17 @@ struct ToolEditorView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Toggle("", isOn: $tool.isEnabled)
-                                .labelsHidden()
-                                .onTapGesture { } // 避免点击 toggle 触发 NavigationLink
+                            Toggle("", isOn: Binding(
+                                get: { appState.tools[index].isEnabled },
+                                set: { var updated = tool; updated.isEnabled = $0; appState.upsertTool(updated) }
+                            ))
+                            .labelsHidden()
                         }
                     }
                 }
-                .onDelete { tools.remove(atOffsets: $0) }
+                .onDelete { offsets in
+                    offsets.sorted().reversed().forEach { appState.removeTool(id: appState.tools[$0].id) }
+                }
             } header: {
                 Text("工具列表")
             } footer: {
@@ -55,7 +63,7 @@ struct ToolEditorView: View {
         .sheet(item: $editing) { tool in
             NavigationStack {
                 ToolDraftView(draft: tool) { saved in
-                    tools.append(saved)
+                    appState.upsertTool(saved)
                     editing = nil
                 }
             }
@@ -148,5 +156,6 @@ extension ToolDefinition {
 #Preview {
     NavigationStack {
         ToolEditorView()
+            .environmentObject(AppState())
     }
 }
