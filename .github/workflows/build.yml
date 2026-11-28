@@ -79,6 +79,9 @@ jobs:
               settings:
                 groups: [Unsigned]
                 base:
+                  # 代码按 Swift 5.9 编写；Swift 6 语言模式下 SwiftUI 的
+                  # Section/toolbar 等重载会产生歧义，故固定为 Swift 5。
+                  SWIFT_VERSION: "5.0"
                   INFOPLIST:
                     CFBundleDisplayName: ISH
                     CFBundleIdentifier: com.kaliking.ish

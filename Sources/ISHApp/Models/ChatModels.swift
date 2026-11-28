@@ -64,4 +64,14 @@ struct ChatSession: Identifiable, Codable, Hashable, Sendable {
         self.modelPresetID = modelPresetID
         self.messages = messages
     }
+
+    /// 首次启动的示例会话（仅用于空库种子，内容对用户无害）。
+    static let sampleData: [ChatSession] = [
+        ChatSession(
+            title: "欢迎使用 ISH",
+            messages: [
+                ChatMessage(role: .assistant, content: "你好！我是 ISH，一个独立开发的原生 iOS AI Agent 客户端。请先在「模型」页配置 API 地址与密钥，然后开始对话。")
+            ]
+        )
+    ]
 }

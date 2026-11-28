@@ -174,7 +174,8 @@ private struct ChatSessionContainer: View {
     var body: some View {
         ChatView(sessionID: session.id, viewModel: viewModel)
             .environmentObject(appState)
-            .onChange(of: viewModel.messages) { _, newMessages in
+            // iOS 16 兼容：使用单参数 onChange（iOS 17 的双参数形式不可用）
+            .onChange(of: viewModel.messages) { newMessages in
                 appState.updateMessages(newMessages, for: session.id)
             }
             .onDisappear { viewModel.cleanup() }

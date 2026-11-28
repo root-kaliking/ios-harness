@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var showKeyManagement = false
     @State private var showAbout = false
     @State private var exportURL: URL?
+    @State private var showExport = false
     @State private var importMessage: String?
     @State private var showImportResult = false
 
@@ -106,8 +107,11 @@ struct SettingsView: View {
                     }
             }
         }
-        .sheet(item: $exportURL) { url in
-            ExportActivityView(url: url)
+        // URL 不遵守 Identifiable，故用 Bool 驱动；exportURL 在导出时已赋值。
+        .sheet(isPresented: $showExport) {
+            if let url = exportURL {
+                ExportActivityView(url: url)
+            }
         }
         .fileImporter(
             isPresented: $showImport,
@@ -138,6 +142,7 @@ struct SettingsView: View {
                 .appendingPathComponent("ISH-sessions-\(ISO8601DateFormatter().string(from: Date())).json")
             try data.write(to: url, options: .atomic)
             exportURL = url
+            showExport = true
         } catch {
             importMessage = "导出失败：\(error.localizedDescription)"
             showImportResult = true
