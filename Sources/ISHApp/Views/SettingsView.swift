@@ -8,7 +8,6 @@ import SwiftUI
 /// 全局设置页：主题、系统提示词、导入导出、缓存、以及各子页面入口。
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
-    @State private var systemPrompt = "你是一个有帮助的 AI 助手。"
     @State private var showClearConfirm = false
     @State private var showExport = false
     @State private var showImport = false
@@ -41,7 +40,10 @@ struct SettingsView: View {
 
             Section("对话") {
                 NavigationLink {
-                    SystemPromptEditView(prompt: $systemPrompt)
+                    SystemPromptEditView(prompt: Binding(
+                        get: { appState.systemPrompt },
+                        set: { appState.saveSystemPrompt($0) }
+                    ))
                 } label: {
                     Label("系统提示词", systemImage: "text.bubble")
                 }

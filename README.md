@@ -20,13 +20,21 @@
 ├── Package.swift                 # SwiftPM 清单（iOS 16 基线）
 ├── Sources/ISHApp/
 │   ├── ISHApp.swift              # @main 入口
-│   ├── AppState.swift            # 应用级状态 / 主题偏好
-│   ├── Models/                   # 数据模型（骨架阶段为 struct，后续接 SwiftData）
+│   ├── AppState.swift            # 应用级状态 / 主题 / 模型预设 / 系统提示词
+│   ├── Models/                   # 数据模型（struct，后续接 SwiftData）
 │   │   ├── ChatModels.swift      # 会话 / 消息 / 分支
 │   │   ├── ModelPreset.swift     # 模型预设 / API 协议
 │   │   ├── ToolDefinition.swift  # 工具定义
 │   │   └── PromptTemplate.swift  # 快捷指令模板
-│   └── Views/                    # 8 个页面骨架
+│   ├── Services/                 # 网络与存储
+│   │   ├── APIError.swift        # 统一错误类型
+│   │   ├── SSEParser.swift       # 原生 SSE 解析器（零依赖）
+│   │   ├── LLMProvider.swift     # OpenAI / Anthropic 双协议适配
+│   │   ├── ChatService.swift     # URLSession 流式请求 + 取消
+│   │   └── KeychainStore.swift   # Keychain 密钥存储
+│   ├── ViewModels/
+│   │   └── ChatViewModel.swift   # 流式追加 / 停止 / 撤销 / 分支重生成
+│   └── Views/                    # 8 个页面
 │       ├── LaunchView.swift      # 启动页
 │       ├── SessionListView.swift # 会话列表
 │       ├── ChatView.swift        # 对话详情（Markdown / 流式 / 重新生成）
@@ -54,12 +62,20 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner 上执行 `swift buil
 
 ## 开发阶段
 
-1. ✅ 页面骨架（当前）
-2. 对话流式接口
-3. 会话持久化
-4. 模型配置
+1. ✅ 页面骨架
+2. ✅ 对话流式接口（当前）：原生 SSE 流式、双协议、停止生成、撤销、分支重生成、Keychain
+3. 会话持久化（SwiftData）
+4. 模型配置增强
 5. 工具调用
 6. 导入导出、关于页等附属功能
+
+## 对话流式接口说明
+
+- **零依赖 SSE**：`URLSession.bytes(for:)` + 自研 `SSEParser`，支持 `data/event/id`、注释心跳、多行 data。
+- **双协议**：OpenAI 兼容（`/v1/chat/completions`）与 Anthropic Messages（`/v1/messages`），由 `LLMProvider` 抽象，新增协议只需实现一个 provider。
+- **配置**：API 地址、模型名、协议、连接/读取超时、自定义请求头均可在模型配置页编辑；密钥从 Keychain 读取，仅存引用名。
+- **交互**：逐 token 追加、打字指示、"停止生成"真正中断底层网络任务；撤销删除最后一轮；重新生成保留旧回复并新建分支 ID。
+- **前置条件**：需先在「密钥管理」添加密钥，并在「模型配置」把预设的密钥引用指向它、填好 API 地址与模型名。
 
 ## 许可证
 

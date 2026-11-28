@@ -8,6 +8,7 @@ import SwiftUI
 /// 会话列表主页：搜索、新建、重命名、删除、归档、批量操作入口。
 /// 骨架阶段用本地示例数据，交互仅搭结构，持久化阶段接 SwiftData。
 struct SessionListView: View {
+    @EnvironmentObject private var appState: AppState
     @State private var searchText = ""
     @State private var showArchived = false
     @State private var sessions: [ChatSession] = ChatSession.sampleData
@@ -48,7 +49,15 @@ struct SessionListView: View {
         }
         .navigationTitle("会话")
         .navigationDestination(for: UUID.self) { id in
-            ChatView(sessionID: id)
+            if let index = sessions.firstIndex(where: { $0.id == id }) {
+                ChatSessionContainer(
+                    session: Binding(
+                        get: { sessions[index] },
+                        set: { sessions[index] = $0 }
+                    ),
+                    appState: appState
+                )
+            }
         }
         .searchable(text: $searchText, prompt: "搜索会话")
         .toolbar {
@@ -130,6 +139,32 @@ private struct SessionRow: View {
     }
 }
 
+/// 会话容器：持有 ChatViewModel，并把消息变化写回会话列表的数据源。
+/// 持久化阶段将把 session 换成 SwiftData @Model，此处绑定逻辑可保留。
+private struct ChatSessionContainer: View {
+    @Binding var session: ChatSession
+    let appState: AppState
+    @StateObject private var viewModel: ChatViewModel
+
+    init(session: Binding<ChatSession>, appState: AppState) {
+        self._session = session
+        self.appState = appState
+        _viewModel = StateObject(
+            wrappedValue: ChatViewModel(messages: session.wrappedValue.messages, appState: appState)
+        )
+    }
+
+    var body: some View {
+        ChatView(sessionID: session.id, viewModel: viewModel)
+            .environmentObject(appState)
+            .onChange(of: viewModel.messages) { _, newMessages in
+                session.messages = newMessages
+                session.updatedAt = Date()
+            }
+            .onDisappear { viewModel.cleanup() }
+    }
+}
+
 extension ChatSession {
     static let sampleData: [ChatSession] = [
         ChatSession(title: "SwiftUI 性能优化", messages: [
@@ -148,5 +183,6 @@ extension ChatSession {
 #Preview {
     NavigationStack {
         SessionListView()
+            .environmentObject(AppState())
     }
 }

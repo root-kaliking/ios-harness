@@ -5,17 +5,18 @@
 
 import SwiftUI
 
-/// 模型配置页：多预设的新增/切换/编辑，API 地址、模型名、协议、超时、请求头。
-/// 密钥管理独立到 KeyManagementView，此处只显示「已配置 / 未配置」状态。
+/// 模型配置页：多预设的新增/切换/编辑，API 地址、模型名、协议、超时、请求头、密钥引用。
 struct ModelConfigView: View {
-    @State private var presets: [ModelPreset] = [ModelPreset.sample]
-    @State private var selectedID: UUID? = ModelPreset.sample.id
+    @EnvironmentObject private var appState: AppState
     @State private var editing: ModelPreset?
+    @State private var keyNames: [String] = KeychainStore.allKeys()
+
+    private var selectedID: UUID? { appState.selectedPresetID }
 
     var body: some View {
         List {
             Section {
-                ForEach(presets) { preset in
+                ForEach(appState.presets) { preset in
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(preset.name)
@@ -31,7 +32,7 @@ struct ModelConfigView: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .onTapGesture { selectedID = preset.id }
+                    .onTapGesture { appState.selectedPresetID = preset.id }
                     .swipeActions(edge: .trailing) {
                         Button {
                             editing = preset
@@ -42,7 +43,8 @@ struct ModelConfigView: View {
                     }
                 }
                 .onDelete { offsets in
-                    presets.remove(atOffsets: offsets)
+                    let ids = offsets.compactMap { appState.presets.indices.contains($0) ? appState.presets[$0].id : nil }
+                    ids.forEach { appState.removePreset(id: $0) }
                 }
             } header: {
                 Text("模型预设")
@@ -51,13 +53,16 @@ struct ModelConfigView: View {
             }
 
             Section("当前预设详情") {
-                if let current = presets.first(where: { $0.id == selectedID }) {
+                if let current = appState.activePreset {
                     LabeledContent("API 地址", value: current.baseURL.isEmpty ? "未配置" : current.baseURL)
                     LabeledContent("模型名称", value: current.modelName.isEmpty ? "未配置" : current.modelName)
                     LabeledContent("协议", value: current.apiProtocol.title)
                     LabeledContent("连接超时", value: "\(Int(current.connectTimeout)) 秒")
                     LabeledContent("读取超时", value: "\(Int(current.readTimeout)) 秒")
-                    LabeledContent("API 密钥", value: current.keychainKey == nil ? "未配置" : "已配置（Keychain）")
+                    LabeledContent("API 密钥", value: current.keychainKey.map { "已配置（\($0)）" } ?? "未配置")
+                    if !current.customHeaders.isEmpty {
+                        LabeledContent("自定义请求头", value: "\(current.customHeaders.count) 项")
+                    }
                 } else {
                     Text("未选择预设").foregroundStyle(.secondary)
                 }
@@ -72,15 +77,11 @@ struct ModelConfigView: View {
             }
         }
         .navigationTitle("模型配置")
+        .onAppear { keyNames = KeychainStore.allKeys() }
         .sheet(item: $editing) { preset in
             NavigationStack {
-                ModelPresetEditView(preset: preset) { saved in
-                    if let index = presets.firstIndex(where: { $0.id == saved.id }) {
-                        presets[index] = saved
-                    } else {
-                        presets.append(saved)
-                    }
-                    selectedID = saved.id
+                ModelPresetEditView(preset: preset, keyNames: keyNames) { saved in
+                    appState.upsertPreset(saved)
                     editing = nil
                 }
             }
@@ -88,14 +89,16 @@ struct ModelConfigView: View {
     }
 }
 
-/// 预设编辑表单：含长度限制、非空校验、危险操作二次确认（删除在列表中处理）。
+/// 预设编辑表单：非空校验、密钥引用选择、自定义请求头键值对编辑。
 private struct ModelPresetEditView: View {
     @State private var draft: ModelPreset
     @Environment(\.dismiss) private var dismiss
+    let keyNames: [String]
     let onSave: (ModelPreset) -> Void
 
-    init(preset: ModelPreset, onSave: @escaping (ModelPreset) -> Void) {
+    init(preset: ModelPreset, keyNames: [String], onSave: @escaping (ModelPreset) -> Void) {
         _draft = State(initialValue: preset)
+        self.keyNames = keyNames
         self.onSave = onSave
     }
 
@@ -118,11 +121,27 @@ private struct ModelPresetEditView: View {
             }
 
             Section("服务配置") {
-                TextField("API 地址", text: $draft.baseURL)
+                TextField("API 地址（含完整 endpoint）", text: $draft.baseURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 TextField("模型名称", text: $draft.modelName)
                     .textInputAutocapitalization(.never)
+            } footer: {
+                Text("OpenAI 兼容填到 /v1/chat/completions；Anthropic 填到 /v1/messages。")
+            }
+
+            Section("密钥") {
+                Picker("API 密钥", selection: $draft.keychainKey) {
+                    Text("未配置").tag(nil as String?)
+                    ForEach(keyNames, id: \.self) { name in
+                        Text(name).tag(name as String?)
+                    }
+                }
+                if keyNames.isEmpty {
+                    Text("请先在「设置 → 密钥管理」添加密钥。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("超时（秒）") {
@@ -130,12 +149,28 @@ private struct ModelPresetEditView: View {
                 Stepper("读取超时 \(Int(draft.readTimeout))", value: $draft.readTimeout, in: 10...600, step: 10)
             }
 
-            Section {
-                Text("自定义请求头与密钥在下一步接入，骨架阶段保留结构。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Section("自定义请求头") {
+                ForEach(Array(draft.customHeaders.keys.sorted()), id: \.self) { key in
+                    HStack {
+                        Text(key)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        TextField("值", text: Binding(
+                            get: { draft.customHeaders[key] ?? "" },
+                            set: { draft.customHeaders[key] = $0 }
+                        ))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 160)
+                    }
+                }
+                Button {
+                    addHeader()
+                } label: {
+                    Label("添加请求头", systemImage: "plus")
+                }
             } footer: {
-                Text("密钥不存明文，仅保存 Keychain 引用。")
+                Text("Content-Type / Authorization / x-api-key 等保留字段不可覆盖。")
             }
         }
         .navigationTitle("编辑预设")
@@ -147,24 +182,28 @@ private struct ModelPresetEditView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     onSave(draft)
+                    dismiss()
                 }
                 .disabled(!isValid)
             }
         }
     }
-}
 
-extension ModelPreset {
-    static let sample = ModelPreset(
-        name: "示例预设",
-        apiProtocol: .openAICompatible,
-        baseURL: "https://api.example.com/v1",
-        modelName: "example-model"
-    )
+    private func addHeader() {
+        let base = "X-Custom-Header"
+        var name = base
+        var index = 1
+        while draft.customHeaders[name] != nil {
+            name = "\(base)-\(index)"
+            index += 1
+        }
+        draft.customHeaders[name] = ""
+    }
 }
 
 #Preview {
     NavigationStack {
         ModelConfigView()
+            .environmentObject(AppState())
     }
 }

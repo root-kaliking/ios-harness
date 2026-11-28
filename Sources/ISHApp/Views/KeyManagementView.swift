@@ -5,13 +5,13 @@
 
 import SwiftUI
 
-/// 密钥管理页：密钥只存 Keychain，SwiftData 仅保存引用键名。
-/// 骨架阶段展示结构与二次确认，Keychain 读写在持久化阶段接入。
+/// 密钥管理页：密钥只存 Keychain，应用内只保存引用键名，绝不落明文。
 struct KeyManagementView: View {
-    @State private var keys: [String] = ["example-provider-key"]
+    @State private var keys: [String] = KeychainStore.allKeys()
     @State private var newKeyName = ""
     @State private var showAddSheet = false
     @State private var pendingDelete: String?
+    @State private var errorMessage: String?
 
     var body: some View {
         List {
@@ -51,10 +51,16 @@ struct KeyManagementView: View {
             }
         }
         .navigationTitle("密钥管理")
+        .onAppear { keys = KeychainStore.allKeys() }
         .sheet(isPresented: $showAddSheet) {
-            AddKeyView { name in
-                keys.append(name)
-                showAddSheet = false
+            AddKeyView { name, secret in
+                do {
+                    try KeychainStore.save(secret, forKey: name)
+                    keys = KeychainStore.allKeys()
+                    showAddSheet = false
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
             }
         }
         .alert("确认删除密钥", isPresented: Binding(
@@ -64,12 +70,25 @@ struct KeyManagementView: View {
             Button("取消", role: .cancel) { pendingDelete = nil }
             Button("删除", role: .destructive) {
                 if let key = pendingDelete {
-                    keys.removeAll { $0 == key }
+                    do {
+                        try KeychainStore.delete(forKey: key)
+                        keys = KeychainStore.allKeys()
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
                 }
                 pendingDelete = nil
             }
         } message: {
             Text("删除后引用该密钥的模型预设将无法调用，此操作不可撤销。")
+        }
+        .alert("操作失败", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("好的", role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
         }
     }
 }
@@ -79,7 +98,7 @@ private struct AddKeyView: View {
     @State private var name = ""
     @State private var secret = ""
     @Environment(\.dismiss) private var dismiss
-    let onSave: (String) -> Void
+    let onSave: (String, String) -> Void
 
     var body: some View {
         NavigationStack {
@@ -107,7 +126,7 @@ private struct AddKeyView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        onSave(name.trimmingCharacters(in: .whitespaces))
+                        onSave(name.trimmingCharacters(in: .whitespaces), secret)
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || secret.isEmpty)
                 }

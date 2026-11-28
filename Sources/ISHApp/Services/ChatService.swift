@@ -1,0 +1,87 @@
+//  ios-harness (ISH)
+//  独立 SwiftUI 原生 iOS AI Agent 客户端
+//  与 DeepSeek Harness (DSH) / DeepSeek 无任何从属关系，非其移植版本
+//  Copyright (c) 2026 ISH Contributors. MIT License.
+
+import Foundation
+
+/// 对话网络服务。用原生 URLSession bytes + SSEParser 实现流式输出，零第三方依赖。
+/// 连接超时与读取超时分开配置，请求头由预设的自定义头提供，密钥从 Keychain 读取。
+/// 持有当前请求任务，便于「停止生成」时真正中断网络流。
+/// 隔离到 MainActor，避免 activeTask 在取消/完成两条路径上产生数据竞争。
+@MainActor
+final class ChatService {
+    private var activeTask: Task<Void, Never>?
+
+    /// 中断当前流。供停止生成、发送新消息、页面退出时调用。
+    func cancel() {
+        activeTask?.cancel()
+        activeTask = nil
+    }
+
+    /// 发起流式请求，逐段吐出文本增量。整个序列的生命周期由调用方的 Task 控制。
+    func stream(
+        preset: ModelPreset,
+        messages: [ChatMessage],
+        systemPrompt: String,
+        apiKey: String,
+        tools: [ToolDefinition]
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task { [weak self] in
+                do {
+                    let provider = LLMProviderFactory.provider(for: preset.apiProtocol)
+                    let request = try provider.makeRequest(
+                        preset: preset,
+                        messages: messages,
+                        systemPrompt: systemPrompt,
+                        apiKey: apiKey,
+                        tools: tools
+                    )
+
+                    // 连接/读取超时分开：timeoutIntervalForRequest 管连接与每次数据到达间隔，
+                    // timeoutIntervalForResource 管整体时长上限。
+                    let config = URLSessionConfiguration.default
+                    config.timeoutIntervalForRequest = preset.connectTimeout
+                    config.timeoutIntervalForResource = max(preset.readTimeout, preset.connectTimeout)
+                    let session = URLSession(configuration: config)
+                    defer { session.invalidateAndCancel() }
+
+                    let (bytes, response) = try await session.bytes(for: request)
+                    try Task.checkCancellation()
+
+                    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                        var errorBody = ""
+                        for try await line in bytes.lines.prefix(8) {
+                            errorBody += line
+                            if errorBody.count > 512 { break }
+                        }
+                        throw APIError.httpStatus(http.statusCode, message: errorBody)
+                    }
+
+                    for try await event in SSEParser.events(from: bytes) {
+                        try Task.checkCancellation()
+                        if provider.isTerminal(event) { break }
+                        if let delta = try provider.textDelta(from: event), !delta.isEmpty {
+                            continuation.yield(delta)
+                        }
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish(throwing: APIError.cancelled)
+                } catch let error as APIError {
+                    continuation.finish(throwing: error)
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+                self?.activeTask = nil
+            }
+            self.activeTask = task
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    deinit {
+        activeTask?.cancel()
+    }
+}
