@@ -57,6 +57,7 @@ struct ModelConfigView: View {
                     LabeledContent("协议", value: current.apiProtocol.title)
                     LabeledContent("连接超时", value: "\(Int(current.connectTimeout)) 秒")
                     LabeledContent("读取超时", value: "\(Int(current.readTimeout)) 秒")
+                    LabeledContent("上下文窗口", value: "\(current.contextWindowTokens / 1000)k token")
                     LabeledContent("API 密钥", value: current.keychainKey.map { "已配置（\($0)）" } ?? "未配置")
                     if !current.customHeaders.isEmpty {
                         LabeledContent("自定义请求头", value: "\(current.customHeaders.count) 项")
@@ -146,6 +147,13 @@ private struct ModelPresetEditView: View {
                 Stepper("连接超时 \(Int(draft.connectTimeout))", value: $draft.connectTimeout, in: 1...60)
                 Stepper("读取超时 \(Int(draft.readTimeout))", value: $draft.readTimeout, in: 10...600, step: 10)
             } header: { Text("超时（秒）") }
+
+            Section {
+                Stepper("上下文窗口 \(draft.contextWindowTokens / 1000)k token",
+                        value: $draft.contextWindowTokens, in: 8_000...1_000_000, step: 8_000)
+            } header: { Text("上下文") } footer: {
+                Text("模型可接受的最大 token 数，用于触发裁剪。请按模型实际窗口填写。")
+            }
 
             Section {
                 ForEach(Array(draft.customHeaders.keys.sorted()), id: \.self) { key in

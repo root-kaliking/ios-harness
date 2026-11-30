@@ -16,6 +16,7 @@ final class JSONFileStore: SessionStoring {
         static let presets = "presets.json"
         static let tools = "tools.json"
         static let prompt = "system_prompt.json"
+        static let promptTemplates = "prompt_templates.json"
     }
 
     init() {
@@ -68,6 +69,16 @@ final class JSONFileStore: SessionStoring {
 
     func saveSystemPrompt(_ prompt: String) throws {
         try write(prompt, fileName: FileName.prompt)
+    }
+
+    // MARK: - 提示词模板
+
+    func fetchPromptTemplates() throws -> [PromptTemplate] {
+        try read([PromptTemplate].self, fileName: FileName.promptTemplates) ?? []
+    }
+
+    func upsertPromptTemplates(_ templates: [PromptTemplate]) throws {
+        try write(templates, fileName: FileName.promptTemplates)
     }
 
     // MARK: - 通用读写

@@ -48,7 +48,8 @@ final class SwiftDataStore: SessionStoring {
                         toolCalls: $0.toolCalls,
                         toolCallID: $0.toolCallID,
                         toolName: $0.toolName,
-                        imageAttachments: $0.imageAttachments
+                        imageAttachments: $0.imageAttachments,
+                        usage: $0.usage
                     ) }
                 return ChatSession(
                     id: entity.id,
@@ -107,6 +108,7 @@ final class SwiftDataStore: SessionStoring {
                     )
                     messageEntity.toolCalls = message.toolCalls
                     messageEntity.imageAttachments = message.imageAttachments
+                    messageEntity.usage = message.usage
                     context.insert(messageEntity)
                     return messageEntity
                 }
@@ -144,7 +146,8 @@ final class SwiftDataStore: SessionStoring {
                     keychainKey: entity.keychainKey,
                     customHeaders: entity.customHeaders,
                     connectTimeout: entity.connectTimeout,
-                    readTimeout: entity.readTimeout
+                    readTimeout: entity.readTimeout,
+                    contextWindowTokens: entity.contextWindowTokens
                 )
             }
         } catch {
@@ -176,6 +179,7 @@ final class SwiftDataStore: SessionStoring {
                 entity.customHeaders = preset.customHeaders
                 entity.connectTimeout = preset.connectTimeout
                 entity.readTimeout = preset.readTimeout
+                entity.contextWindowTokens = preset.contextWindowTokens
             }
             try context.save()
         } catch {
@@ -247,5 +251,52 @@ final class SwiftDataStore: SessionStoring {
 
     func saveSystemPrompt(_ prompt: String) throws {
         UserDefaults.standard.set(prompt, forKey: "ish.system.prompt")
+    }
+
+    // MARK: - 提示词模板
+
+    func fetchPromptTemplates() throws -> [PromptTemplate] {
+        let descriptor = FetchDescriptor<PromptTemplateEntity>(
+            sortBy: [SortDescriptor(\.sortIndex, order: .forward)]
+        )
+        do {
+            return try context.fetch(descriptor).map { entity in
+                PromptTemplate(
+                    id: entity.id,
+                    title: entity.title,
+                    content: entity.content,
+                    isBuiltIn: entity.isBuiltIn
+                )
+            }
+        } catch {
+            throw StoreError.ioFailure(error)
+        }
+    }
+
+    func upsertPromptTemplates(_ templates: [PromptTemplate]) throws {
+        do {
+            let descriptor = FetchDescriptor<PromptTemplateEntity>()
+            let existing = try context.fetch(descriptor)
+            let incomingIDs = Set(templates.map { $0.id })
+            for entity in existing where !incomingIDs.contains(entity.id) {
+                context.delete(entity)
+            }
+            for (index, template) in templates.enumerated() {
+                let entity: PromptTemplateEntity
+                if let found = existing.first(where: { $0.id == template.id }) {
+                    entity = found
+                } else {
+                    entity = PromptTemplateEntity(id: template.id)
+                    context.insert(entity)
+                }
+                entity.title = template.title
+                entity.content = template.content
+                entity.isBuiltIn = template.isBuiltIn
+                entity.sortIndex = index
+            }
+            try context.save()
+        } catch {
+            throw StoreError.ioFailure(error)
+        }
     }
 }

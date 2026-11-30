@@ -60,6 +60,8 @@ final class MessageEntity {
     var replyToID: UUID?
     /// 图片附件（JSON 编码的 [ImageAttachment]），随用户消息持久化。
     var imagesData: Data = Data()
+    /// token 用量（JSON 编码的 TokenUsage），随 assistant 消息持久化。
+    var usageData: Data = Data()
     var session: SessionEntity?
 
     init(
@@ -73,6 +75,7 @@ final class MessageEntity {
         toolName: String? = nil,
         replyToID: UUID? = nil,
         imagesData: Data = Data(),
+        usageData: Data = Data(),
         session: SessionEntity? = nil
     ) {
         self.id = id
@@ -85,6 +88,7 @@ final class MessageEntity {
         self.toolName = toolName
         self.replyToID = replyToID
         self.imagesData = imagesData
+        self.usageData = usageData
         self.session = session
     }
 
@@ -110,6 +114,15 @@ final class MessageEntity {
         }
         set { imagesData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
+
+    var usage: TokenUsage? {
+        get {
+            guard !usageData.isEmpty,
+                  let value = try? JSONDecoder().decode(TokenUsage.self, from: usageData) else { return nil }
+            return value
+        }
+        set { usageData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
 }
 
 // MARK: - 模型预设实体
@@ -126,6 +139,7 @@ final class ModelPresetEntity {
     var customHeadersData: Data
     var connectTimeout: Double
     var readTimeout: Double
+    var contextWindowTokens: Int = 128_000
 
     init(
         id: UUID = UUID(),
@@ -136,7 +150,8 @@ final class ModelPresetEntity {
         keychainKey: String? = nil,
         customHeadersData: Data = Data(),
         connectTimeout: Double = 10,
-        readTimeout: Double = 120
+        readTimeout: Double = 120,
+        contextWindowTokens: Int = 128_000
     ) {
         self.id = id
         self.name = name
@@ -147,6 +162,7 @@ final class ModelPresetEntity {
         self.customHeadersData = customHeadersData
         self.connectTimeout = connectTimeout
         self.readTimeout = readTimeout
+        self.contextWindowTokens = contextWindowTokens
     }
 
     var apiProtocol: APIProtocol {
@@ -216,6 +232,32 @@ final class ToolDefinitionEntity {
     }
 }
 
+// MARK: - 提示词模板实体
+
+@available(iOS 17.0, *)
+@Model
+final class PromptTemplateEntity {
+    @Attribute(.unique) var id: UUID
+    var title: String
+    var content: String
+    var isBuiltIn: Bool
+    var sortIndex: Int
+
+    init(
+        id: UUID = UUID(),
+        title: String = "",
+        content: String = "",
+        isBuiltIn: Bool = false,
+        sortIndex: Int = 0
+    ) {
+        self.id = id
+        self.title = title
+        self.content = content
+        self.isBuiltIn = isBuiltIn
+        self.sortIndex = sortIndex
+    }
+}
+
 // MARK: - Schema 版本与迁移计划
 
 /// 当前 schema 版本。后续结构变更新增 VersionedSchema 并在迁移计划登记阶段。
@@ -223,7 +265,8 @@ final class ToolDefinitionEntity {
 enum ISHSchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
     static var models: [any PersistentModel.Type] {
-        [SessionEntity.self, MessageEntity.self, ModelPresetEntity.self, ToolDefinitionEntity.self]
+        [SessionEntity.self, MessageEntity.self, ModelPresetEntity.self,
+         ToolDefinitionEntity.self, PromptTemplateEntity.self]
     }
 }
 

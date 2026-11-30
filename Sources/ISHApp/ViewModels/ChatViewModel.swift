@@ -23,6 +23,8 @@ final class ChatViewModel: ObservableObject {
     @Published var errorMessage: String?
     /// 当前正在执行的工具名；UI 借此展示"正在调用工具 X"提示。
     @Published var activeToolName: String?
+    /// 最近一次发送因上下文裁剪丢弃的消息条数；>0 时 UI 给出提示。
+    @Published var lastTrimmedCount = 0
 
     /// 用户消息 id → 当前选中的 assistant 分支 branchID。仅内存态，切换不改变持久化数据。
     @Published private var branchSelections: [UUID: UUID] = [:]
@@ -233,7 +235,15 @@ final class ChatViewModel: ObservableObject {
                     rounds += 1
 
                     // 不把「正在生成的空占位」发给模型，避免空 assistant 破坏协议交替规则。
-                    let requestMessages = context.filter { !Self.isPlaceholder($0) }
+                    let cleaned = context.filter { !Self.isPlaceholder($0) }
+                    // 上下文窗口裁剪：按预设窗口与用户策略保留最近消息，丢弃最旧部分。
+                    let trimmed = ContextTrimmer.trim(
+                        cleaned,
+                        budgetTokens: preset.contextWindowTokens,
+                        policy: self.appState.contextPolicy
+                    )
+                    if rounds == 1 { self.lastTrimmedCount = trimmed.dropped }
+                    let requestMessages = trimmed.messages
 
                     let stream = self.service.stream(
                         preset: preset,
@@ -253,6 +263,13 @@ final class ChatViewModel: ObservableObject {
                             }
                         case .toolCalls(let calls):
                             pendingToolCalls = calls
+                        case .usage(let usage):
+                            guard usage.totalTokens > 0 else { break }
+                            if let index = self.messages.firstIndex(where: { $0.id == currentAssistantID }) {
+                                // 多轮工具调用下同一会话可能有多条 assistant 消息，usage 累加到最后一条。
+                                self.messages[index].usage = (self.messages[index].usage ?? .zero) + usage
+                            }
+                            self.appState.recordUsage(usage)
                         }
                     }
 

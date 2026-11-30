@@ -52,7 +52,34 @@ struct SettingsView: View {
                 } label: {
                     Label("系统提示词", systemImage: "text.bubble")
                 }
-            } header: { Text("对话") }
+                NavigationLink {
+                    PromptLibraryView()
+                } label: {
+                    Label("提示词库", systemImage: "text.book.closed")
+                }
+                Picker("上下文策略", selection: $appState.contextPolicy) {
+                    ForEach(ContextPolicy.allCases) { policy in
+                        Text(policy.title).tag(policy)
+                    }
+                }
+            } header: { Text("对话") } footer: {
+                Text("上下文策略决定长会话如何裁剪旧消息；窗口大小在每个模型预设中配置。")
+            }
+
+            Section {
+                NavigationLink {
+                    UsageStatsView()
+                } label: {
+                    Label("用量与费用", systemImage: "chart.bar")
+                }
+                NavigationLink {
+                    PriceRulesView()
+                } label: {
+                    Label("计价规则", systemImage: "dollarsign.circle")
+                }
+            } header: { Text("用量") } footer: {
+                Text("费用为本地估算（USD），仅供参考，实际账单以服务商为准。")
+            }
 
             Section {
                 Button {

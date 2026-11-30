@@ -34,9 +34,23 @@ final class AppState: ObservableObject {
     @Published var sessions: [ChatSession] = []
     @Published var presets: [ModelPreset] = []
     @Published var tools: [ToolDefinition] = []
+    @Published var promptTemplates: [PromptTemplate] = []
     @Published var systemPrompt: String = ""
     @Published var selectedPresetID: UUID?
     @Published var loadError: String?
+
+    /// 上下文裁剪策略（UserDefaults 持久化）。
+    @Published var contextPolicy: ContextPolicy {
+        didSet { UserDefaults.standard.set(contextPolicy.rawValue, forKey: Self.contextPolicyKey) }
+    }
+    /// 全局 token 用量账本（UserDefaults 持久化，轻量单值）。
+    @Published var usageLedger: UsageLedger {
+        didSet { Self.saveJSON(usageLedger, key: Self.ledgerKey) }
+    }
+    /// 用户自定义计价规则；为空时回退到内置参考价。
+    @Published var priceRules: [PriceRule] {
+        didSet { Self.saveJSON(priceRules, key: Self.priceRulesKey) }
+    }
 
     /// 启动时展示启动视图的秒数；0 表示跳过。
     let launchDuration: Double = 0.8
@@ -44,11 +58,18 @@ final class AppState: ObservableObject {
     private let store: SessionStoring
     private static let themeKey = "ish.theme.preference"
     private static let seededKey = "ish.data.seeded.v1"
+    private static let contextPolicyKey = "ish.context.policy"
+    private static let ledgerKey = "ish.usage.ledger"
+    private static let priceRulesKey = "ish.price.rules"
 
     init(store: SessionStoring? = nil) {
         self.store = store ?? StoreFactory.makeStore()
         let raw = UserDefaults.standard.string(forKey: Self.themeKey) ?? ""
         self.theme = ThemePreference(rawValue: raw) ?? .system
+        let policyRaw = UserDefaults.standard.string(forKey: Self.contextPolicyKey) ?? ""
+        self.contextPolicy = ContextPolicy(rawValue: policyRaw) ?? .balanced
+        self.usageLedger = Self.loadJSON(UsageLedger.self, key: Self.ledgerKey) ?? .zero
+        self.priceRules = Self.loadJSON([PriceRule].self, key: Self.priceRulesKey) ?? []
 
         load()
     }
@@ -154,6 +175,7 @@ final class AppState: ObservableObject {
             sessions = try store.fetchSessions()
             presets = try store.fetchPresets()
             tools = try store.fetchTools()
+            promptTemplates = try store.fetchPromptTemplates()
             systemPrompt = try store.fetchSystemPrompt() ?? "你是一个有帮助的 AI 助手。"
             selectedPresetID = presets.first?.id
 
@@ -181,9 +203,38 @@ final class AppState: ObservableObject {
         if tools.isEmpty {
             tools = ToolDefinition.sampleData
         }
+        if promptTemplates.isEmpty {
+            promptTemplates = PromptTemplate.builtIns
+        }
         if sessions.isEmpty {
             sessions = ChatSession.sampleData
         }
+    }
+
+    // MARK: - 提示词模板
+
+    func upsertPromptTemplate(_ template: PromptTemplate) {
+        if let index = promptTemplates.firstIndex(where: { $0.id == template.id }) {
+            promptTemplates[index] = template
+        } else {
+            promptTemplates.append(template)
+        }
+        try? store.upsertPromptTemplates(promptTemplates)
+    }
+
+    func removePromptTemplate(id: UUID) {
+        promptTemplates.removeAll { $0.id == id }
+        try? store.upsertPromptTemplates(promptTemplates)
+    }
+
+    /// 恢复内置模板：保留 id 一致的内置项，补齐缺失项，不动用户自定义项。
+    func restoreBuiltInTemplates() {
+        for builtIn in PromptTemplate.builtIns {
+            if !promptTemplates.contains(where: { $0.id == builtIn.id }) {
+                promptTemplates.append(builtIn)
+            }
+        }
+        try? store.upsertPromptTemplates(promptTemplates)
     }
 
     /// 导入会话后整体替换，并持久化。
@@ -198,6 +249,29 @@ final class AppState: ObservableObject {
         try? store.saveSystemPrompt(prompt)
     }
 
+    // MARK: - 用量与计价
+
+    /// 记录一次请求的 token 用量到全局账本。
+    func recordUsage(_ usage: TokenUsage) {
+        usageLedger.record(usage)
+    }
+
+    func resetUsageLedger() {
+        usageLedger = .zero
+    }
+
+    // MARK: - UserDefaults JSON 辅助（轻量单值，不入 Store）
+
+    private static func loadJSON<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func saveJSON<T: Encodable>(_ value: T, key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
     // MARK: - 持久化辅助
 
     private func persistSessions() {
@@ -208,6 +282,7 @@ final class AppState: ObservableObject {
         try? store.upsertSessions(sessions)
         try? store.upsertPresets(presets)
         try? store.upsertTools(tools)
+        try? store.upsertPromptTemplates(promptTemplates)
         try? store.saveSystemPrompt(systemPrompt)
     }
 }

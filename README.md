@@ -23,9 +23,10 @@
 │   ├── AppState.swift            # 应用级状态 / 主题 / 模型预设 / 系统提示词
 │   ├── Models/                   # 数据模型（struct，后续接 SwiftData）
 │   │   ├── ChatModels.swift      # 会话 / 消息 / 分支
-│   │   ├── ModelPreset.swift     # 模型预设 / API 协议
+│   │   ├── TokenUsage.swift      # token 用量与跨事件收集器
+│   │   ├── ModelPreset.swift     # 模型预设 / API 协议 / 上下文窗口
 │   │   ├── ToolDefinition.swift  # 工具定义
-│   │   └── PromptTemplate.swift  # 快捷指令模板
+│   │   └── PromptTemplate.swift  # 提示词模板
 │   ├── Persistence/              # 持久化（双轨：iOS 17+ SwiftData / iOS 16 JSON）
 │   │   ├── StoreProtocol.swift   # 统一存储协议 + 工厂
 │   │   ├── SwiftDataSchema.swift # @Model 实体 + VersionedSchema/迁移计划骨架
@@ -39,6 +40,8 @@
 │   │   ├── ChatService.swift     # URLSession 流式请求 + 取消
 │   │   ├── ToolExecutor.swift    # 工具执行器：本地内置工具 + 远程 HTTP 调度
 │   │   ├── CacheManager.swift    # 缓存统计与清理
+│   │   ├── TokenEstimator.swift  # token 估算 / 上下文裁剪策略
+│   │   ├── PricingService.swift  # 计价规则 / 用量账本 / 费用估算
 │   │   └── KeychainStore.swift   # Keychain 密钥存储
 │   ├── Components/               # 可复用视图组件
 │   │   ├── CodeBlockView.swift   # 代码块：语言标签 + 一键复制
@@ -46,13 +49,15 @@
 │   │   └── ViewModifiers.swift   # SwiftUI 兼容包装
 │   ├── ViewModels/
 │   │   └── ChatViewModel.swift   # 流式追加 / 停止 / 撤销 / 分支重生成与切换
-│   └── Views/                    # 8 个页面
+│   └── Views/                    # 页面
 │       ├── LaunchView.swift      # 启动页
 │       ├── SessionListView.swift # 会话列表
-│       ├── ChatView.swift        # 对话详情（Markdown / 流式 / 重新生成）
+│       ├── ChatView.swift        # 对话详情（Markdown / 流式 / 用量条）
 │       ├── ModelConfigView.swift # 模型配置
 │       ├── KeyManagementView.swift # 密钥管理
 │       ├── ToolEditorView.swift  # 工具定义编辑
+│       ├── PromptLibraryView.swift # 提示词库管理
+│       ├── UsageViews.swift      # 用量统计 / 计价规则
 │       ├── SettingsView.swift    # 全局设置
 │       └── AboutView.swift       # 关于项目
 └── .github/workflows/build.yml   # GitHub Actions：编译 + 签名打包 IPA
@@ -77,7 +82,8 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 3. ✅ 会话持久化 + 导入导出：双轨存储、VersionedSchema/迁移计划、会话增删改查归档、版本化 JSON 导入导出
 4. ✅ 模型配置增强：多预设增删改切、超时、自定义请求头、密钥引用
 5. ✅ 工具调用 + 远程调度：function calling 解析、多轮执行闭环、本地内置工具、远程 HTTP 调度、风险提示
-6. ✅ 其他附属功能（当前）：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
+6. ✅ 其他附属功能：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
+7. ✅ 效率增强（当前）：Token 用量与费用估算、上下文窗口裁剪、提示词库自定义管理
 
 ## 持久化说明
 
@@ -110,6 +116,13 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 - **分支切换**：每条 assistant 回复记录 `replyToID` 归属到具体用户消息。重新生成不会删除旧回复，而是新增一条分支；气泡下方显示 `1/N` 切换器。请求上下文只包含当前选中的分支，避免多分支内容重复进入模型。
 - **批量操作**：会话列表菜单进入选择模式，支持全选、批量归档/取消归档、批量删除（二次确认）。
 - **清除缓存**：设置页显示缓存占用，可清除 `URLCache` 网络缓存与临时导出文件，不触碰会话、模型配置与 Keychain。
+
+## 用量与效率说明
+
+- **Token 用量**：OpenAI 兼容协议通过 `stream_options.include_usage` 在末帧取 usage；Anthropic 从 `message_start` 取 `input_tokens`、从 `message_delta` 取累计 `output_tokens`。两种协议的用法统一按字段取最大值合并。每条 assistant 消息记录自身 token，全局账本累计请求次数与输入/输出 token（设置 → 用量与费用可查看/重置）。
+- **费用估算**：内置常见模型的参考单价（美元/百万 token），可在「设置 → 计价规则」按模型名关键字自定义覆盖（自定义优先，多条命中取最具体者）。对话页底部显示本会话用量与估算费用。**价格仅为本地估算，实际账单以服务商为准。**
+- **上下文窗口**：每个模型预设可配置上下文窗口大小（默认 128k）。设置页提供四档裁剪策略（关闭/保守/均衡/激进），按字符启发式估算 token，超限则从最早的 message 开始丢弃，始终保留最后一条用户消息及其后续。触发裁剪时对话页顶部会提示省略的条数。估算偏保守，宁可提前裁剪也不超窗口。
+- **提示词库**：输入框上方的快捷模板来自「设置 → 提示词库」，可新增/编辑/删除；内置模板可改内容但不可删，删除后可用「恢复内置」找回。模板库随双轨存储持久化。
 
 ## 许可证
 

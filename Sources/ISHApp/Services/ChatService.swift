@@ -5,10 +5,11 @@
 
 import Foundation
 
-/// 流式输出的单个片段：文本增量，或流结束时的一组工具调用请求。
+/// 流式输出的单个片段：文本增量、流结束时的一组工具调用请求，或用量统计。
 enum StreamChunk {
     case text(String)
     case toolCalls([ToolCall])
+    case usage(TokenUsage)
 }
 
 /// 对话网络服务。用原生 URLSession bytes + SSEParser 实现流式输出，零第三方依赖。
@@ -66,19 +67,29 @@ final class ChatService {
                     }
 
                     var collector = ToolCallCollector()
+                    var usageCollector = UsageCollector()
                     for try await event in SSEParser.events(from: bytes) {
                         try Task.checkCancellation()
-                        if provider.isTerminal(event) { break }
+                        if provider.isTerminal(event) {
+                            // Anthropic 的 message_delta 携带 output_tokens，可能先于 message_stop 到达；
+                            // 部分服务在终态帧里才带 usage，故终态帧也尝试解析一次。
+                            usageCollector.collect(try provider.usageDelta(from: event))
+                            break
+                        }
                         if let delta = try provider.textDelta(from: event), !delta.isEmpty {
                             continuation.yield(.text(delta))
                         }
                         collector.collect(try provider.toolCallDeltas(from: event))
+                        usageCollector.collect(try provider.usageDelta(from: event))
                     }
 
-                    // 工具调用在流结束时一次性交付给上层编排执行。
+                    // 工具调用与用量在流结束时一次性交付给上层。
                     let calls = collector.finish()
                     if !calls.isEmpty {
                         continuation.yield(.toolCalls(calls))
+                    }
+                    if !usageCollector.isEmpty {
+                        continuation.yield(.usage(usageCollector.total))
                     }
                     continuation.finish()
                 } catch is CancellationError {

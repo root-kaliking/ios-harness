@@ -58,6 +58,9 @@ protocol LLMProvider: Sendable {
     /// 从一条 SSE 事件解析出工具调用增量（可能为空数组）。
     func toolCallDeltas(from event: SSEEvent) throws -> [ToolCallDelta]
 
+    /// 从一条 SSE 事件解析出 token 用量增量；无用量信息返回 nil。
+    func usageDelta(from event: SSEEvent) throws -> TokenUsage?
+
     /// 判断该事件是否表示流结束。
     func isTerminal(_ event: SSEEvent) -> Bool
 }
@@ -91,7 +94,9 @@ struct OpenAICompatibleProvider: LLMProvider {
         var payload: [String: Any] = [
             "model": preset.modelName,
             "stream": true,
-            "messages": buildMessages(messages, systemPrompt: systemPrompt)
+            "messages": buildMessages(messages, systemPrompt: systemPrompt),
+            // 要求 OpenAI 兼容服务在流末帧带上 usage；不支持的服务会忽略该字段。
+            "stream_options": ["include_usage": true] as [String: Any]
         ]
 
         if !tools.isEmpty {
@@ -154,8 +159,36 @@ struct OpenAICompatibleProvider: LLMProvider {
         }
     }
 
+    func usageDelta(from event: SSEEvent) throws -> TokenUsage? {
+        if event.data == "[DONE]" { return nil }
+        guard let data = event.data.data(using: .utf8) else { return nil }
+        do {
+            let chunk = try JSONDecoder().decode(UsageChunk.self, from: data)
+            guard let usage = chunk.usage else { return nil }
+            return TokenUsage(
+                promptTokens: usage.promptTokens ?? 0,
+                completionTokens: usage.completionTokens ?? 0
+            )
+        } catch {
+            // 普通增量帧不含 usage，解码失败属正常，静默忽略。
+            return nil
+        }
+    }
+
     func isTerminal(_ event: SSEEvent) -> Bool {
         event.data.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]"
+    }
+
+    private struct UsageChunk: Decodable {
+        let usage: Usage?
+        struct Usage: Decodable {
+            let promptTokens: Int?
+            let completionTokens: Int?
+            enum CodingKeys: String, CodingKey {
+                case promptTokens = "prompt_tokens"
+                case completionTokens = "completion_tokens"
+            }
+        }
     }
 
     private func buildMessages(_ messages: [ChatMessage], systemPrompt: String) -> [[String: Any]] {
@@ -284,8 +317,47 @@ struct AnthropicMessagesProvider: LLMProvider {
         }
     }
 
+    func usageDelta(from event: SSEEvent) throws -> TokenUsage? {
+        guard let data = event.data.data(using: .utf8) else { return nil }
+        do {
+            if event.event == "message_start" {
+                let start = try JSONDecoder().decode(MessageStartUsage.self, from: data)
+                if let input = start.message?.usage?.inputTokens {
+                    return TokenUsage(promptTokens: input, completionTokens: 0)
+                }
+            } else if event.event == "message_delta" {
+                let delta = try JSONDecoder().decode(MessageDeltaUsage.self, from: data)
+                if let output = delta.usage?.outputTokens {
+                    return TokenUsage(promptTokens: 0, completionTokens: output)
+                }
+            }
+            return nil
+        } catch {
+            return nil
+        }
+    }
+
     func isTerminal(_ event: SSEEvent) -> Bool {
         event.event == "message_stop"
+    }
+
+    private struct MessageStartUsage: Decodable {
+        let message: Message?
+        struct Message: Decodable {
+            let usage: Usage?
+        }
+        struct Usage: Decodable {
+            let inputTokens: Int?
+            enum CodingKeys: String, CodingKey { case inputTokens = "input_tokens" }
+        }
+    }
+
+    private struct MessageDeltaUsage: Decodable {
+        let usage: Usage?
+        struct Usage: Decodable {
+            let outputTokens: Int?
+            enum CodingKeys: String, CodingKey { case outputTokens = "output_tokens" }
+        }
     }
 
     private func buildMessages(_ messages: [ChatMessage]) -> [[String: Any]] {

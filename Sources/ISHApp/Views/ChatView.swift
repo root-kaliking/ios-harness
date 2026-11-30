@@ -28,9 +28,23 @@ struct ChatView: View {
         !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty
     }
 
+    /// 本会话已记录的 token 用量（各 assistant 消息累加）。
+    private var sessionUsage: TokenUsage {
+        viewModel.messages.reduce(TokenUsage.zero) { result, message in
+            guard let usage = message.usage else { return result }
+            return result + usage
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            if viewModel.lastTrimmedCount > 0 {
+                contextTrimBanner(viewModel.lastTrimmedCount)
+            }
             messageList
+            if sessionUsage.totalTokens > 0 {
+                usageBar(sessionUsage)
+            }
             Divider()
             if let toolName = viewModel.activeToolName {
                 toolActivityBanner(toolName)
@@ -104,6 +118,47 @@ struct ChatView: View {
         return lastAssistant?.id == message.id
     }
 
+    /// 上下文裁剪提示：告知用户本次请求丢弃了较早的消息。
+    private func contextTrimBanner(_ count: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "scissors")
+            Text("上下文超限，已省略 \(count) 条较早消息")
+                .font(.caption)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .foregroundStyle(.secondary)
+        .background(Color.orange.opacity(0.08))
+    }
+
+    /// 本会话 token 用量条：输入/输出 + 估算费用（无匹配单价时显示"未定价"）。
+    private func usageBar(_ usage: TokenUsage) -> some View {
+        let modelName = appState.activePreset?.modelName ?? ""
+        let cost = CostEstimator.costUSD(
+            usage: usage,
+            modelName: modelName,
+            customRules: appState.priceRules
+        )
+        return HStack(spacing: 12) {
+            Label("↑\(usage.promptTokens)  ↓\(usage.completionTokens) token", systemImage: "number")
+                .font(.caption2)
+            Spacer()
+            if let cost {
+                Text("约 \(CostEstimator.formatUSD(cost))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("未定价")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .foregroundStyle(.secondary)
+    }
+
     /// 工具执行期间的提示条：明确告诉用户正在调用哪个工具（含远程调度风险提示）。
     private func toolActivityBanner(_ toolName: String) -> some View {
         HStack(spacing: 8) {
@@ -131,21 +186,23 @@ struct ChatView: View {
                 pendingImageStrip
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(PromptTemplate.builtIns) { template in
-                        Button {
-                            applyTemplate(template)
-                        } label: {
-                            Text(template.title)
-                                .font(.caption)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Color.accentColor.opacity(0.1))
-                                .foregroundStyle(Color.accentColor)
-                                .clipShape(Capsule())
+            if !appState.promptTemplates.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(appState.promptTemplates) { template in
+                            Button {
+                                applyTemplate(template)
+                            } label: {
+                                Text(template.title)
+                                    .font(.caption)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Color.accentColor.opacity(0.1))
+                                    .foregroundStyle(Color.accentColor)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }

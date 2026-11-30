@@ -24,6 +24,10 @@ protocol SessionStoring {
     // 系统提示词
     func fetchSystemPrompt() throws -> String?
     func saveSystemPrompt(_ prompt: String) throws
+
+    // 提示词模板库
+    func fetchPromptTemplates() throws -> [PromptTemplate]
+    func upsertPromptTemplates(_ templates: [PromptTemplate]) throws
 }
 
 /// 持久化错误。

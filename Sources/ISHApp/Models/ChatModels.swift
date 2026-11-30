@@ -67,6 +67,8 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var toolCallID: String?
     var toolName: String?
     var imageAttachments: [ImageAttachment]?
+    /// 该 assistant 回复消耗的 token；可选以兼容旧数据。
+    var usage: TokenUsage?
 
     init(
         id: UUID = UUID(),
@@ -78,7 +80,8 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         toolCalls: [ToolCall]? = nil,
         toolCallID: String? = nil,
         toolName: String? = nil,
-        imageAttachments: [ImageAttachment]? = nil
+        imageAttachments: [ImageAttachment]? = nil,
+        usage: TokenUsage? = nil
     ) {
         self.id = id
         self.role = role
@@ -90,6 +93,7 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         self.toolCallID = toolCallID
         self.toolName = toolName
         self.imageAttachments = imageAttachments
+        self.usage = usage
     }
 }
 
