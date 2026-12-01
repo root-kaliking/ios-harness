@@ -164,14 +164,16 @@ final class LogService {
     static func appendLine(_ line: String, to url: URL?) {
         guard let url else { return }
         let fm = FileManager.default
-        if let size = (try? fm.attributesOfItem(atPath: url.path)?[.size] as? NSNumber)?.int64Value,
-           size > diskByteLimit,
+        if let attrs = try? fm.attributesOfItem(atPath: url.path),
+           let size = attrs[.size] as? NSNumber,
+           size.int64Value > diskByteLimit,
            let data = try? Data(contentsOf: url) {
-            try? data.suffix(diskByteLimit / 2).write(to: url, atomically: true)
+            let keep = Data(data.suffix(diskByteLimit / 2))
+            try? keep.write(to: url, options: .atomic)
         }
         let payload = Data((line + "\n").utf8)
         guard let handle = try? FileHandle(forWritingTo: url) else {
-            try? payload.write(to: url, atomically: true)
+            try? payload.write(to: url, options: .atomic)
             return
         }
         defer { try? handle.close() }
@@ -186,6 +188,6 @@ final class LogService {
 
     static func truncate(_ url: URL?) {
         guard let url else { return }
-        try? Data().write(to: url, atomically: true)
+        try? Data().write(to: url, options: .atomic)
     }
 }

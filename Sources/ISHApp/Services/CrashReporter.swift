@@ -46,9 +46,10 @@ enum CrashReporter {
 
         var buffer = [CChar](repeating: 0, count: 256)
         buffer.withUnsafeMutableBufferPointer { buf in
-            _ = snprintf(buf.baseAddress, buf.count,
+            guard let base = buf.baseAddress else { return }
+            _ = snprintf(base, buf.count,
                          "===== 崩溃信号 %d %lld =====\n", sig, Int64(time(nil)))
-            _ = write(fd, buf.baseAddress, strlen(buf.baseAddress))
+            _ = write(fd, base, strlen(base))
         }
         // backtrace_symbols_fd 是 async-signal-safe 的（直接写 fd），可保留地址堆栈
         var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 64)
