@@ -40,17 +40,15 @@ enum CrashReporter {
 
     /// 全局 C 函数指针：signal 处理器不能捕获上下文，只能读全局静态路径。
     private static let signalHandler: @convention(c) (Int32) -> Void = { sig in
-        guard let cPath = crashPathC else { return }
+        guard let cPath = CrashReporter.crashPathC else { return }
         let fd = open(cPath, O_WRONLY | O_APPEND | O_CREAT, S_IRUSR | S_IWUSR)
         guard fd >= 0 else { return }
 
-        var buffer = [CChar](repeating: 0, count: 256)
-        buffer.withUnsafeMutableBufferPointer { buf in
-            guard let base = buf.baseAddress else { return }
-            _ = snprintf(base, buf.count,
-                         "===== 崩溃信号 %d %lld =====\n", sig, Int64(time(nil)))
-            _ = write(fd, base, strlen(base))
-        }
+        // Swift 不允许调用 C 可变参数函数（snprintf），改为分段 write 固定片段。
+        // 全部是 async-signal-safe 的 POSIX 调用。
+        CrashReporter.writeCString(fd, "===== 崩溃信号 ")
+        CrashReporter.writeInt(fd, sig)
+        CrashReporter.writeCString(fd, " =====\n")
         // backtrace_symbols_fd 是 async-signal-safe 的（直接写 fd），可保留地址堆栈
         var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 64)
         let count = backtrace(&frames, 64)
@@ -76,6 +74,34 @@ enum CrashReporter {
     }
 
     // MARK: - 辅助
+
+    /// 写一段静态 C 字符串到 fd（signal-safe）。
+    private static func writeCString(_ fd: Int32, _ text: StaticString) {
+        _ = write(fd, text.utf8Start, text.utf8CodeUnitCount)
+    }
+
+    /// 把整数按十进制 ASCII 写入 fd（signal-safe，不依赖 Foundation 格式化）。
+    private static func writeInt(_ fd: Int32, _ value: Int32) {
+        var number = value < 0 ? -value : value
+        var digits = [CChar](repeating: 0, count: 12)
+        var index = digits.count
+        if number == 0 {
+            index -= 1
+            digits[index] = 48
+        }
+        while number > 0 {
+            index -= 1
+            digits[index] = CChar(48 + number % 10)
+            number /= 10
+        }
+        if value < 0 {
+            index -= 1
+            digits[index] = 45
+        }
+        withUnsafePointer(to: &digits[index]) { ptr in
+            _ = write(fd, ptr, digits.count - index)
+        }
+    }
 
     /// signal 处理器使用的 C 字符串路径（进程生命周期内不释放）。
     private static var crashPathC: UnsafeMutablePointer<CChar>?
