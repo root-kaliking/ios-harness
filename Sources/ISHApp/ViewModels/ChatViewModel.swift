@@ -26,6 +26,9 @@ final class ChatViewModel: ObservableObject {
     /// 最近一次发送因上下文裁剪丢弃的消息条数；>0 时 UI 给出提示。
     @Published var lastTrimmedCount = 0
 
+    /// 首条消息生成标题后的回调，由容器写回 AppState 的会话标题。在主线程执行。
+    var onTitleGenerated: (@MainActor (String) -> Void)?
+
     /// 用户消息 id → 当前选中的 assistant 分支 branchID。仅内存态，切换不改变持久化数据。
     @Published private var branchSelections: [UUID: UUID] = [:]
 
@@ -47,6 +50,9 @@ final class ChatViewModel: ObservableObject {
     func send(_ text: String, images: [ImageAttachment] = [], tools: [ToolDefinition]) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !(trimmed.isEmpty && images.isEmpty), !isGenerating else { return }
+
+        // 是否为会话首条用户消息（用于自动生成标题，避免后续每条都触发）。
+        let isFirstUserMessage = !messages.contains { $0.role == .user }
 
         let userMessage = ChatMessage(
             role: .user,
@@ -70,7 +76,8 @@ final class ChatViewModel: ObservableObject {
             assistantID: assistantID,
             replyToID: userMessage.id,
             tools: tools,
-            branchID: userMessage.branchID
+            branchID: userMessage.branchID,
+            firstUserText: isFirstUserMessage ? trimmed : nil
         )
     }
 
@@ -201,7 +208,8 @@ final class ChatViewModel: ObservableObject {
         replyToID: UUID,
         contextOverride: [ChatMessage]? = nil,
         tools: [ToolDefinition],
-        branchID: UUID
+        branchID: UUID,
+        firstUserText: String? = nil
     ) {
         guard let preset = appState.activePreset else {
             errorMessage = "请先配置模型预设。"
@@ -330,6 +338,22 @@ final class ChatViewModel: ObservableObject {
                 if rounds >= Self.maxToolRounds && self.activeToolName == nil {
                     LogService.shared.warning("工具调用达到上限 \(Self.maxToolRounds) 轮，自动停止", subsystem: "Chat")
                     self.errorMessage = "工具调用已达上限（\(Self.maxToolRounds) 轮），已自动停止以避免循环。"
+                }
+
+                // 首条消息成功后异步生成会话标题，不阻塞对话流；失败回退到消息前缀。
+                if let firstText = firstUserText {
+                    let titlePreset = preset
+                    let titleKey = apiKey
+                    Task { [weak self] in
+                        guard let self else { return }
+                        let generated = await TitleGeneratorService.generate(
+                            preset: titlePreset,
+                            apiKey: titleKey,
+                            firstUserText: firstText
+                        )
+                        let title = generated ?? TitleGeneratorService.fallback(from: firstText)
+                        self.onTitleGenerated?(title)
+                    }
                 }
                 self.isGenerating = false
             } catch is CancellationError {

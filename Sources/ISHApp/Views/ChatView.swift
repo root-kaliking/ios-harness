@@ -21,6 +21,11 @@ struct ChatView: View {
     @State private var pasteHint: String?
     @FocusState private var isInputFocused: Bool
 
+    // 会话内正文搜索
+    @State private var showSearch = false
+    @State private var searchText = ""
+    @State private var highlightedMessageID: UUID?
+
     /// 只把已启用的工具交给模型，避免把关闭的工具暴露给 function calling。
     private var tools: [ToolDefinition] { appState.tools.filter { $0.isEnabled } }
 
@@ -33,6 +38,15 @@ struct ChatView: View {
         viewModel.messages.reduce(TokenUsage.zero) { result, message in
             guard let usage = message.usage else { return result }
             return result + usage
+        }
+    }
+
+    /// 正文搜索结果：在当前可见消息里按内容匹配（大小写不敏感），工具消息也纳入。
+    private var searchResults: [ChatMessage] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        return viewModel.visibleMessages.filter {
+            $0.content.localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -54,6 +68,15 @@ struct ChatView: View {
         .navigationTitle("对话")
         .navigationBarTitleDisplayMode(.inline)
         .ishToolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    withAnimation { showSearch.toggle() }
+                    if !showSearch { highlightedMessageID = nil }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel("搜索本会话消息")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
@@ -81,19 +104,111 @@ struct ChatView: View {
         .onChange(of: viewModel.errorMessage) { newValue in
             showError = newValue != nil
         }
+        .overlay(alignment: .top) {
+            if showSearch {
+                searchPanel
+            }
+        }
+    }
+
+    /// 会话内正文搜索面板：输入即时过滤，点击结果滚动定位并高亮对应气泡。
+    private var searchPanel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("搜索本会话消息正文…", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .focused($isInputFocused)
+                if !searchText.isEmpty {
+                    Text("\(searchResults.count) 条")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Button("关闭") {
+                    withAnimation {
+                        showSearch = false
+                        searchText = ""
+                        highlightedMessageID = nil
+                    }
+                    isInputFocused = false
+                }
+                .font(.caption)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .secondarySystemBackground))
+
+            if !searchText.isEmpty {
+                Divider()
+                if searchResults.isEmpty {
+                    Text("没有匹配的消息")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(searchResults) { message in
+                                Button {
+                                    highlightedMessageID = message.id
+                                    isInputFocused = false
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Label(message.role == .user ? "你" : "AI",
+                                              systemImage: message.role == .user ? "person" : "cpu")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                        Text(message.content)
+                                            .font(.caption)
+                                            .lineLimit(2)
+                                            .frame(maxWidth: 200, alignment: .leading)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        highlightedMessageID == message.id
+                                            ? Color.yellow.opacity(0.25)
+                                            : Color(uiColor: .tertiarySystemBackground)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    }
+                    .frame(maxHeight: 110)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 4)
+        .onAppear { isInputFocused = true }
     }
 
     private var messageList: some View {
-        ScrollView {
-            LazyVStack(spacing: 16) {
-                ForEach(viewModel.visibleMessages) { message in
-                    messageRow(message)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 16) {
+                    ForEach(viewModel.visibleMessages) { message in
+                        messageRow(message)
+                            .id(message.id)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: highlightedMessageID) { targetID in
+                guard let targetID else { return }
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    proxy.scrollTo(targetID, anchor: .center)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private func messageRow(_ message: ChatMessage) -> some View {
@@ -108,7 +223,8 @@ struct ChatView: View {
             message: message,
             isStreaming: isStreaming(message),
             branch: branch,
-            onSwitchBranch: switchAction
+            onSwitchBranch: switchAction,
+            highlighted: highlightedMessageID == message.id
         )
     }
 
@@ -324,6 +440,7 @@ private struct MessageBubble: View {
     let isStreaming: Bool
     let branch: BranchContext?
     let onSwitchBranch: ((Int) -> Void)?
+    var highlighted: Bool = false
 
     var body: some View {
         HStack(alignment: .top) {
@@ -339,6 +456,13 @@ private struct MessageBubble: View {
                         .padding(.vertical, 10)
                         .background(bubbleBackground)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay {
+                            if highlighted {
+                                RoundedRectangle(cornerRadius: 16)
+                                    .stroke(Color.yellow, lineWidth: 2.5)
+                                    .shadow(color: .yellow.opacity(0.5), radius: 6)
+                            }
+                        }
                 }
 
                 HStack(spacing: 8) {

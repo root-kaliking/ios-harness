@@ -13,6 +13,7 @@ struct SessionListView: View {
     @State private var showArchived = false
     @State private var renaming: ChatSession?
     @State private var renameText = ""
+    @State private var showCompare = false
 
     // 批量选择模式
     @State private var isSelecting = false
@@ -73,6 +74,12 @@ struct SessionListView: View {
                         } label: {
                             Label("批量操作", systemImage: "checkmark.circle")
                         }
+                        Divider()
+                        Button {
+                            showCompare = true
+                        } label: {
+                            Label("多模型对比", systemImage: "rectangle.split.3x1")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -105,6 +112,17 @@ struct SessionListView: View {
                     }
                 }
                 renaming = nil
+            }
+        }
+        .sheet(isPresented: $showCompare) {
+            NavigationStack {
+                CompareView(appState: appState)
+                    .environmentObject(appState)
+                    .ishToolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showCompare = false }
+                        }
+                    }
             }
         }
         .alert("确认删除 \(selection.count) 个会话", isPresented: $showBatchDeleteConfirm) {
@@ -289,9 +307,17 @@ private struct ChatSessionContainer: View {
     init(session: ChatSession, appState: AppState) {
         self.session = session
         self.appState = appState
-        _viewModel = StateObject(
-            wrappedValue: ChatViewModel(messages: session.messages, appState: appState)
-        )
+        let vm = ChatViewModel(messages: session.messages, appState: appState)
+        // 自动生成标题：仅在会话仍是默认标题时覆盖，避免覆盖用户手动命名。
+        vm.onTitleGenerated = { [weak appState] title in
+            guard let appState,
+                  let index = appState.sessions.firstIndex(where: { $0.id == session.id }),
+                  appState.sessions[index].title == "新会话" else { return }
+            appState.sessions[index].title = title
+            appState.sessions[index].updatedAt = Date()
+            appState.updateSession(appState.sessions[index])
+        }
+        _viewModel = StateObject(wrappedValue: vm)
     }
 
     var body: some View {

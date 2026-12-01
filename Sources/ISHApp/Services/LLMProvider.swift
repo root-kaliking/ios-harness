@@ -63,6 +63,32 @@ protocol LLMProvider: Sendable {
 
     /// 判断该事件是否表示流结束。
     func isTerminal(_ event: SSEEvent) -> Bool
+
+    /// 从「非流式」完整响应中解析出正文文本，供标题生成等轻量请求使用。
+    func title(from data: Data) -> String?
+}
+
+/// 非流式正文解析的默认实现：同时兼容 OpenAI(choices[0].message.content)
+/// 与 Anthropic(content[0].text) 两种响应结构，省去各 Provider 重复实现。
+extension LLMProvider {
+    func title(from data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data),
+              let object = json as? [String: Any] else {
+            return nil
+        }
+        // OpenAI Compatible
+        if let choices = object["choices"] as? [[String: Any]],
+           let message = choices.first?["message"] as? [String: Any],
+           let content = message["content"] as? String {
+            return content
+        }
+        // Anthropic Messages
+        if let blocks = object["content"] as? [[String: Any]] {
+            let text = blocks.compactMap { $0["text"] as? String }.joined()
+            return text.isEmpty ? nil : text
+        }
+        return nil
+    }
 }
 
 // MARK: - Provider 工厂

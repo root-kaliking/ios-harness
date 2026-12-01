@@ -130,8 +130,13 @@ struct SettingsView: View {
                 } label: {
                     Label("诊断日志与崩溃报告", systemImage: "doc.text.magnifyingglass")
                 }
+                NavigationLink {
+                    DebugConsoleView()
+                } label: {
+                    Label("请求调试面板", systemImage: "ladybeetle")
+                }
             } header: { Text("诊断") } footer: {
-                Text("查看应用日志与崩溃堆栈，可导出分享。日志不含会话正文与 API 密钥。")
+                Text("日志不含会话正文与 API 密钥；请求调试面板会记录请求体与 SSE 原文（密钥已脱敏），分享前请确认。")
             }
 
             Section {

@@ -36,6 +36,21 @@ final class ChatService {
     ) -> AsyncThrowingStream<StreamChunk, Error> {
         AsyncThrowingStream { continuation in
             let task = Task { [weak self] in
+                let startedAt = Date()
+                var debugID: UUID?
+                var statusCode: Int?
+                // 统一收尾：无论成功/失败/取消都落一条调试记录，避免遗漏。
+                func markFinished(_ outcome: DebugOutcome, error: String? = nil) {
+                    guard let id = debugID else { return }
+                    DebugLogService.shared.finish(
+                        id: id,
+                        statusCode: statusCode,
+                        duration: Date().timeIntervalSince(startedAt),
+                        outcome: outcome,
+                        errorMessage: error
+                    )
+                }
+
                 do {
                     let provider = LLMProviderFactory.provider(for: preset.apiProtocol)
                     let request = try provider.makeRequest(
@@ -44,6 +59,12 @@ final class ChatService {
                         systemPrompt: systemPrompt,
                         apiKey: apiKey,
                         tools: tools
+                    )
+                    debugID = DebugLogService.shared.begin(
+                        presetName: preset.name,
+                        modelName: preset.modelName,
+                        endpoint: preset.baseURL,
+                        request: request
                     )
 
                     // 连接/读取超时分开：timeoutIntervalForRequest 管连接与每次数据到达间隔，
@@ -57,19 +78,26 @@ final class ChatService {
                     let (bytes, response) = try await session.bytes(for: request)
                     try Task.checkCancellation()
 
-                    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                        var errorBody = ""
-                        for try await line in bytes.lines.prefix(8) {
-                            errorBody += line
-                            if errorBody.count > 512 { break }
+                    if let http = response as? HTTPURLResponse {
+                        statusCode = http.statusCode
+                        if !(200..<300).contains(http.statusCode) {
+                            var errorBody = ""
+                            for try await line in bytes.lines.prefix(8) {
+                                errorBody += line
+                                if errorBody.count > 512 { break }
+                            }
+                            throw APIError.httpStatus(http.statusCode, message: errorBody)
                         }
-                        throw APIError.httpStatus(http.statusCode, message: errorBody)
                     }
 
                     var collector = ToolCallCollector()
                     var usageCollector = UsageCollector()
                     for try await event in SSEParser.events(from: bytes) {
                         try Task.checkCancellation()
+                        if let id = debugID {
+                            let raw = "event: \(event.event ?? "message")\ndata: \(event.data)"
+                            DebugLogService.shared.appendEvent(raw, to: id)
+                        }
                         if provider.isTerminal(event) {
                             // Anthropic 的 message_delta 携带 output_tokens，可能先于 message_stop 到达；
                             // 部分服务在终态帧里才带 usage，故终态帧也尝试解析一次。
@@ -91,12 +119,16 @@ final class ChatService {
                     if !usageCollector.isEmpty {
                         continuation.yield(.usage(usageCollector.total))
                     }
+                    markFinished(.success)
                     continuation.finish()
                 } catch is CancellationError {
+                    markFinished(.cancelled)
                     continuation.finish(throwing: APIError.cancelled)
                 } catch let error as APIError {
+                    markFinished(.failed, error: error.localizedDescription)
                     continuation.finish(throwing: error)
                 } catch {
+                    markFinished(.failed, error: error.localizedDescription)
                     continuation.finish(throwing: error)
                 }
                 self?.activeTask = nil
