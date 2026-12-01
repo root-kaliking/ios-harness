@@ -7,7 +7,7 @@ import Foundation
 
 /// 服务端生成的模型价格目录（对应仓库 data/model_prices.json，schemaVersion=1）。
 /// 单价单位：美元 / 百万 token。
-struct PriceCatalog: Decodable, Sendable {
+struct PriceCatalog: Codable, Sendable {
     let schemaVersion: Int
     let generatedAt: String
     let source: String
@@ -19,7 +19,7 @@ struct PriceCatalog: Decodable, Sendable {
 }
 
 /// 目录中的单条计价规则。比 PriceRule 多带来源与上下文窗口的可选元数据。
-struct PriceCatalogRule: Decodable, Sendable {
+struct PriceCatalogRule: Codable, Sendable {
     let modelPattern: String
     let inputPerMillion: Double
     let outputPerMillion: Double
