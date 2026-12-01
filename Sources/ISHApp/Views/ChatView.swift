@@ -138,7 +138,8 @@ struct ChatView: View {
         let cost = CostEstimator.costUSD(
             usage: usage,
             modelName: modelName,
-            customRules: appState.priceRules
+            customRules: appState.priceRules,
+            catalogRules: appState.catalogRules
         )
         return HStack(spacing: 12) {
             Label("↑\(usage.promptTokens)  ↓\(usage.completionTokens) token", systemImage: "number")

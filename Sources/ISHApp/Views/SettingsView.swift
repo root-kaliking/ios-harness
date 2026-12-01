@@ -77,8 +77,13 @@ struct SettingsView: View {
                 } label: {
                     Label("计价规则", systemImage: "dollarsign.circle")
                 }
+                NavigationLink {
+                    PriceCatalogView()
+                } label: {
+                    Label("每日价格目录", systemImage: "cloud.arrow.down")
+                }
             } header: { Text("用量") } footer: {
-                Text("费用为本地估算（USD），仅供参考，实际账单以服务商为准。")
+                Text("费用为本地估算（USD），仅供参考，实际账单以服务商为准。价格目录每日自动更新。")
             }
 
             Section {

@@ -59,22 +59,35 @@ enum CostEstimator {
         PriceRule(modelPattern: "claude-3-7-sonnet", inputPerMillion: 3.00, outputPerMillion: 15.0)
     ]
 
-    /// 命中规则：优先用户规则，其次内置；同组内取 pattern 最长。
-    static func matchedRule(for modelName: String, customRules: [PriceRule]) -> PriceRule? {
+    /// 命中规则：按「用户自定义 > 每日价格目录 > 内置参考价」分组优先，
+    /// 同组内取 pattern 最长（最具体）的一条。
+    static func matchedRule(
+        for modelName: String,
+        customRules: [PriceRule],
+        catalogRules: [PriceRule] = []
+    ) -> PriceRule? {
         let lower = modelName.lowercased()
-        let candidates = (customRules + builtInRules).filter {
-            !$0.modelPattern.isEmpty && lower.contains($0.modelPattern.lowercased())
+        func best(in rules: [PriceRule]) -> PriceRule? {
+            rules.filter {
+                !$0.modelPattern.isEmpty && lower.contains($0.modelPattern.lowercased())
+            }
+            .max { $0.modelPattern.count < $1.modelPattern.count }
         }
-        return candidates.max { $0.modelPattern.count < $1.modelPattern.count }
+        return best(in: customRules) ?? best(in: catalogRules) ?? best(in: builtInRules)
     }
 
     /// 返回估算美元金额；无匹配规则时返回 nil（UI 显示"未配置单价"）。
     static func costUSD(
         usage: TokenUsage,
         modelName: String,
-        customRules: [PriceRule]
+        customRules: [PriceRule],
+        catalogRules: [PriceRule] = []
     ) -> Double? {
-        guard let rule = matchedRule(for: modelName, customRules: customRules) else { return nil }
+        guard let rule = matchedRule(
+            for: modelName,
+            customRules: customRules,
+            catalogRules: catalogRules
+        ) else { return nil }
         let input = Double(usage.promptTokens) / 1_000_000 * rule.inputPerMillion
         let output = Double(usage.completionTokens) / 1_000_000 * rule.outputPerMillion
         return input + output

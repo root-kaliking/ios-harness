@@ -19,7 +19,8 @@ struct UsageStatsView: View {
                 completionTokens: appState.usageLedger.completionTokens
             ),
             modelName: modelName,
-            customRules: appState.priceRules
+            customRules: appState.priceRules,
+            catalogRules: appState.catalogRules
         )
     }
 
@@ -105,15 +106,22 @@ struct PriceRulesView: View {
             } header: {
                 Text("自定义规则")
             } footer: {
-                Text("modelPattern 对模型名做「包含」匹配。自定义规则优先于内置参考价；多条命中时取最具体的一条。单价单位为美元/百万 token。")
+                Text("modelPattern 对模型名做「包含」匹配。命中优先级：自定义 > 每日价格目录 > 内置参考价；同组内取最具体的一条。单价单位为美元/百万 token。")
             }
 
             Section {
+                NavigationLink {
+                    PriceCatalogView()
+                } label: {
+                    Label("每日价格目录", systemImage: "cloud.arrow.down")
+                }
                 NavigationLink {
                     BuiltInPricesView()
                 } label: {
                     Label("查看内置参考价", systemImage: "list.bullet")
                 }
+            } header: {
+                Text("价格来源")
             }
         }
         .navigationTitle("计价规则")
@@ -142,6 +150,60 @@ struct PriceRulesView: View {
                 }
             }
         }
+    }
+}
+
+/// 每日价格目录：来源、同步状态、自动刷新开关、手动刷新与规则浏览。
+struct PriceCatalogView: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("状态", value: appState.catalogSummary)
+                LabeledContent("规则数", value: "\(appState.catalogRules.count)")
+                Toggle("自动更新（每天）", isOn: $appState.autoUpdatePrices)
+            } header: {
+                Text("目录状态")
+            } footer: {
+                Text("ISH 每天从开源仓库拉取各大厂商模型的最新价格。开启自动更新后，启动与回到前台时按 24 小时间隔检查；也可手动刷新。网络不可用时自动沿用上次缓存。")
+            }
+
+            Section {
+                Button {
+                    Task { await appState.refreshPricesIfNeeded(force: true) }
+                } label: {
+                    HStack {
+                        Label("立即刷新价格", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        if appState.isRefreshingPrices {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(appState.isRefreshingPrices)
+            }
+
+            Section {
+                if appState.catalogRules.isEmpty {
+                    Text("暂无目录数据，请刷新或检查网络。")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(appState.catalogRules) { rule in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(rule.modelPattern)
+                            Text("入 \(CostEstimator.formatUSD(rule.inputPerMillion))/M · 出 \(CostEstimator.formatUSD(rule.outputPerMillion))/M")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("目录内模型（\(appState.catalogRules.count)）")
+            }
+        }
+        .navigationTitle("价格目录")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

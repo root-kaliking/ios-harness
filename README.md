@@ -42,6 +42,7 @@
 │   │   ├── CacheManager.swift    # 缓存统计与清理
 │   │   ├── TokenEstimator.swift  # token 估算 / 上下文裁剪策略
 │   │   ├── PricingService.swift  # 计价规则 / 用量账本 / 费用估算
+│   │   ├── PriceCatalogService.swift # 每日价格目录：下载 / 缓存 / 节流
 │   │   └── KeychainStore.swift   # Keychain 密钥存储
 │   ├── Components/               # 可复用视图组件
 │   │   ├── CodeBlockView.swift   # 代码块：语言标签 + 一键复制
@@ -60,7 +61,11 @@
 │       ├── UsageViews.swift      # 用量统计 / 计价规则
 │       ├── SettingsView.swift    # 全局设置
 │       └── AboutView.swift       # 关于项目
-└── .github/workflows/build.yml   # GitHub Actions：编译 + 签名打包 IPA
+├── data/model_prices.json        # 每日更新的模型价格目录（由 CI 生成）
+├── scripts/fetch_prices.py       # 价格抓取与归一化脚本（零依赖）
+└── .github/workflows/
+    ├── build.yml                 # GitHub Actions：编译 + 签名打包 IPA
+    └── update-prices.yml         # GitHub Actions：每日更新价格目录
 ```
 
 ## 构建
@@ -73,6 +78,8 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 
 **无需 Apple 开发者证书或描述文件，也不需要配置任何 Secrets。** 推送到 `main` 或手动触发 workflow 后，在 Actions 页面下载 `ISH-TrollStore-<sha>` 产物即可。
 
+价格自动更新：`.github/workflows/update-prices.yml` 每天 UTC 02:17（北京时间 10:17）运行 `scripts/fetch_prices.py`，从 OpenRouter 公开 API 拉取各厂商模型定价（失败时回退 LiteLLM），归一化为「美元/百万 token」写入 `data/model_prices.json`；价格无变化则不产生提交。使用仓库自带 `GITHUB_TOKEN`，无需额外配置。也可在 Actions 页面手动触发。
+
 安装：把 IPA 导入已安装 TrollStore 的设备，由 TrollStore 安装。注意 TrollStore 仅支持特定 iOS 版本，请以你设备上 TrollStore 的支持范围为准。
 
 ## 开发阶段
@@ -83,7 +90,8 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 4. ✅ 模型配置增强：多预设增删改切、超时、自定义请求头、密钥引用
 5. ✅ 工具调用 + 远程调度：function calling 解析、多轮执行闭环、本地内置工具、远程 HTTP 调度、风险提示
 6. ✅ 其他附属功能：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
-7. ✅ 效率增强（当前）：Token 用量与费用估算、上下文窗口裁剪、提示词库自定义管理
+7. ✅ 效率增强：Token 用量与费用估算、上下文窗口裁剪、提示词库自定义管理
+8. ✅ 价格自动化（当前）：CI 每日抓取各厂商模型价格提交回仓库，App 启动时带节流拉取更新本地价目表
 
 ## 持久化说明
 
@@ -120,7 +128,7 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 ## 用量与效率说明
 
 - **Token 用量**：OpenAI 兼容协议通过 `stream_options.include_usage` 在末帧取 usage；Anthropic 从 `message_start` 取 `input_tokens`、从 `message_delta` 取累计 `output_tokens`。两种协议的用法统一按字段取最大值合并。每条 assistant 消息记录自身 token，全局账本累计请求次数与输入/输出 token（设置 → 用量与费用可查看/重置）。
-- **费用估算**：内置常见模型的参考单价（美元/百万 token），可在「设置 → 计价规则」按模型名关键字自定义覆盖（自定义优先，多条命中取最具体者）。对话页底部显示本会话用量与估算费用。**价格仅为本地估算，实际账单以服务商为准。**
+- **费用估算与每日价格目录**：三级单价来源，命中优先级为「自定义 > 每日价格目录 > 内置参考价」，同组内取最具体（最长）的模型名关键字。目录由 CI 每天从 OpenRouter 公开 API 抓取并归一化（约 450 个模型，含 OpenAI/Anthropic/Google/DeepSeek/通义/Kimi/智谱/腾讯等），提交到 `data/model_prices.json`；App 启动、回到前台、以及运行中每小时检查一次，距上次成功同步满 24 小时才拉取，结果缓存到本地。网络不可用时沿用缓存，无缓存则用内置价。设置页「每日价格目录」可查看来源/模型数/同步时间、开关自动更新或手动刷新。对话页底部显示本会话用量与估算费用。**价格仅为本地估算，实际账单以服务商为准。**
 - **上下文窗口**：每个模型预设可配置上下文窗口大小（默认 128k）。设置页提供四档裁剪策略（关闭/保守/均衡/激进），按字符启发式估算 token，超限则从最早的 message 开始丢弃，始终保留最后一条用户消息及其后续。触发裁剪时对话页顶部会提示省略的条数。估算偏保守，宁可提前裁剪也不超窗口。
 - **提示词库**：输入框上方的快捷模板来自「设置 → 提示词库」，可新增/编辑/删除；内置模板可改内容但不可删，删除后可用「恢复内置」找回。模板库随双轨存储持久化。
 

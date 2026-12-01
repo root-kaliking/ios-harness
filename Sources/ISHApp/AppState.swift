@@ -47,10 +47,23 @@ final class AppState: ObservableObject {
     @Published var usageLedger: UsageLedger {
         didSet { Self.saveJSON(usageLedger, key: Self.ledgerKey) }
     }
-    /// 用户自定义计价规则；为空时回退到内置参考价。
+    /// 用户自定义计价规则；命中优先级最高。
     @Published var priceRules: [PriceRule] {
         didSet { Self.saveJSON(priceRules, key: Self.priceRulesKey) }
     }
+
+    // MARK: - 每日价格目录
+
+    /// 从仓库 raw 文件同步的目录规则（命中优先级介于自定义与内置之间）。
+    @Published var catalogRules: [PriceRule] = []
+    /// 是否自动更新价格目录（启动时 + 定时）。
+    @Published var autoUpdatePrices: Bool {
+        didSet { UserDefaults.standard.set(autoUpdatePrices, forKey: Self.autoUpdatePricesKey) }
+    }
+    /// 目录来源与生成时间的可读描述，供设置页展示。
+    @Published var catalogSummary: String = "尚未同步"
+    /// 正在拉取目录（UI 展示进度）。
+    @Published var isRefreshingPrices = false
 
     /// 启动时展示启动视图的秒数；0 表示跳过。
     let launchDuration: Double = 0.8
@@ -61,6 +74,7 @@ final class AppState: ObservableObject {
     private static let contextPolicyKey = "ish.context.policy"
     private static let ledgerKey = "ish.usage.ledger"
     private static let priceRulesKey = "ish.price.rules"
+    private static let autoUpdatePricesKey = "ish.price.autoUpdate"
 
     init(store: SessionStoring? = nil) {
         self.store = store ?? StoreFactory.makeStore()
@@ -70,8 +84,29 @@ final class AppState: ObservableObject {
         self.contextPolicy = ContextPolicy(rawValue: policyRaw) ?? .balanced
         self.usageLedger = Self.loadJSON(UsageLedger.self, key: Self.ledgerKey) ?? .zero
         self.priceRules = Self.loadJSON([PriceRule].self, key: Self.priceRulesKey) ?? []
+        self.autoUpdatePrices = UserDefaults.standard.object(forKey: Self.autoUpdatePricesKey) as? Bool ?? true
+
+        // 先加载上次缓存的目录，界面立即可用；网络刷新是可选增强。
+        if let cached = PriceCatalogService.loadCached() {
+            self.catalogRules = PriceCatalogService.rules(from: cached)
+            self.catalogSummary = Self.catalogDescription(cached, synced: PriceCatalogService.lastSyncDate)
+        }
 
         load()
+    }
+
+    /// 目录状态描述：来源、模型数、生成时间、本地同步时间。
+    private static func catalogDescription(_ catalog: PriceCatalog, synced: Date?) -> String {
+        let generated = PriceCatalogService.formattedGeneratedAt(catalog)
+        let when = synced.map { "同步于 \(Self.shortDate($0))" } ?? "已缓存"
+        return "\(catalog.modelCount) 个模型 · \(generated) · \(when)"
+    }
+
+    private static func shortDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
     }
 
     var colorScheme: ColorScheme? {
@@ -258,6 +293,34 @@ final class AppState: ObservableObject {
 
     func resetUsageLedger() {
         usageLedger = .zero
+    }
+
+    // MARK: - 价格目录更新
+
+    /// 启动/定时调用。遵循 24h 节流；force 用于用户手动刷新。
+    /// 失败时静默保留缓存目录与内置价，不影响使用。
+    @MainActor
+    func refreshPricesIfNeeded(force: Bool = false) async {
+        guard force || autoUpdatePrices else { return }
+        guard PriceCatalogService.shouldRefresh(
+            force: force,
+            interval: PriceCatalogService.defaultRefreshInterval
+        ) else { return }
+
+        isRefreshingPrices = true
+        defer { isRefreshingPrices = false }
+        do {
+            let catalog = try await PriceCatalogService.fetch()
+            PriceCatalogService.saveCached(catalog)
+            catalogRules = PriceCatalogService.rules(from: catalog)
+            catalogSummary = Self.catalogDescription(catalog, synced: PriceCatalogService.lastSyncDate)
+        } catch {
+            if let cached = PriceCatalogService.loadCached() {
+                catalogSummary = Self.catalogDescription(cached, synced: PriceCatalogService.lastSyncDate) + "（更新失败，使用缓存）"
+            } else {
+                catalogSummary = "价格目录暂不可用，使用内置参考价"
+            }
+        }
     }
 
     // MARK: - UserDefaults JSON 辅助（轻量单值，不入 Store）

@@ -1,0 +1,41 @@
+#  ios-harness (ISH)
+#  独立 SwiftUI 原生 iOS AI Agent 客户端
+#  与 DeepSeek Harness (DSH) / DeepSeek 无任何从属关系，非其移植版本
+#  Copyright (c) 2026 ISH Contributors. MIT License.
+#
+#  每日自动抓取各大厂商模型价格，归一化后生成 data/model_prices.json 提交回仓库。
+#  App 启动/定时从 raw.githubusercontent.com 读取该文件更新本地价目表。
+
+name: Update Model Prices
+
+on:
+  schedule:
+    # 每天 UTC 02:17（北京时间 10:17）运行，错开整点高峰
+    - cron: '17 2 * * *'
+  workflow_dispatch:  # 支持手动触发验证
+
+permissions:
+  contents: write
+
+jobs:
+  update-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch and normalize prices
+        run: python3 scripts/fetch_prices.py
+
+      - name: Commit updated catalog
+        run: |
+          set -euo pipefail
+          git config user.name "root-kaliking"
+          git config user.email "3873940663@qq.com"
+          if git diff --quiet -- data/model_prices.json; then
+            echo "价格无变化，无需提交。"
+            exit 0
+          fi
+          git add data/model_prices.json
+          git commit -m "chore: 更新模型价格目录 [skip ci] - $(date -u +%Y-%m-%d)"
+          git push
