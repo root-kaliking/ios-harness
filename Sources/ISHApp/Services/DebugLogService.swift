@@ -112,8 +112,8 @@ final class DebugLogService: ObservableObject {
             presetName: presetName,
             modelName: modelName,
             endpoint: endpoint,
-            requestURL: sanitizedURL(request.url?.absoluteString ?? ""),
-            headers: sanitizedHeaders(request.allHTTPHeaderFields ?? [:]),
+            requestURL: Self.sanitizedURL(request.url?.absoluteString ?? ""),
+            headers: Self.sanitizedHeaders(request.allHTTPHeaderFields ?? [:]),
             requestBody: String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""
         )
         entries.insert(entry, at: 0)
@@ -182,7 +182,7 @@ final class DebugLogService: ObservableObject {
         let name = "ISH-debug-\(ISO8601DateFormatter().string(from: Date())).log"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         do {
-            try exportText().write(to: url, options: .atomic)
+            try Data(exportText().utf8).write(to: url, options: .atomic)
             return url
         } catch {
             return nil

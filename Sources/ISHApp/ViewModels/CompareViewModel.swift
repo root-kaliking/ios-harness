@@ -121,6 +121,10 @@ final class CompareViewModel: ObservableObject {
                     self?.setStatus(.done, for: item.id)
                 } catch is CancellationError {
                     self?.setStatus(.cancelled, for: item.id)
+                } catch APIError.cancelled {
+                    // 用户点「停止」时 service.cancel() 抛出的取消错误：
+                    // stop() 已统一标记 cancelled，这里不再覆盖为 failed。
+                    self?.setStatus(.cancelled, for: item.id)
                 } catch {
                     self?.setStatus(.failed, for: item.id, error: error.localizedDescription)
                 }

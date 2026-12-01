@@ -40,7 +40,8 @@ final class ChatService {
                 var debugID: UUID?
                 var statusCode: Int?
                 // 统一收尾：无论成功/失败/取消都落一条调试记录，避免遗漏。
-                func markFinished(_ outcome: DebugOutcome, error: String? = nil) {
+                // DebugLogService 为 @MainActor，局部函数需同样隔离才能在同步上下文调用。
+                @MainActor func markFinished(_ outcome: DebugOutcome, error: String? = nil) {
                     guard let id = debugID else { return }
                     DebugLogService.shared.finish(
                         id: id,

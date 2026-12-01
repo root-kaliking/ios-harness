@@ -193,12 +193,15 @@ private struct DebugEntryDetailView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
-            TabView(selection: $tab) {
-                overview.tab(0)
-                requestBody.tab(1)
-                events.tab(2)
+            // iOS 16 下避免对 some View 计算属性用 .tab()，改为按选中项条件渲染。
+            Group {
+                switch tab {
+                case 1: requestBody
+                case 2: events
+                default: overview
+                }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(entry.modelName.isEmpty ? "请求详情" : entry.modelName)
         .navigationBarTitleDisplayMode(.inline)
