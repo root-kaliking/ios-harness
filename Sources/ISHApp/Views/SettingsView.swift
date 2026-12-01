@@ -125,6 +125,16 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    LogViewer()
+                } label: {
+                    Label("诊断日志与崩溃报告", systemImage: "doc.text.magnifyingglass")
+                }
+            } header: { Text("诊断") } footer: {
+                Text("查看应用日志与崩溃堆栈，可导出分享。日志不含会话正文与 API 密钥。")
+            }
+
+            Section {
                 Button {
                     showAbout = true
                 } label: {
@@ -161,7 +171,7 @@ struct SettingsView: View {
         // URL 不遵守 Identifiable，故用 Bool 驱动；exportURL 在导出时已赋值。
         .sheet(isPresented: $showExport) {
             if let url = exportURL {
-                ExportActivityView(url: url)
+                ShareActivityView(url: url)
             }
         }
         .fileImporter(
@@ -271,23 +281,6 @@ private struct SystemPromptEditView: View {
             }
         }
     }
-}
-
-/// 导入导出占位：下一阶段接版本化 JSON + 系统分享面板 / 文件选择器。
-/// 系统分享面板：用 UIActivityViewController 分享导出的 JSON 文件。
-private struct ExportActivityView: UIViewControllerRepresentable {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            dismiss()
-        }
-        return controller
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 #Preview {

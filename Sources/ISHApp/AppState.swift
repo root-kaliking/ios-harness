@@ -221,6 +221,7 @@ final class AppState: ObservableObject {
                 UserDefaults.standard.set(true, forKey: Self.seededKey)
             }
         } catch {
+            LogService.shared.error("数据加载失败: \(error.localizedDescription)", subsystem: "AppState")
             loadError = error.localizedDescription
         }
     }
@@ -314,7 +315,9 @@ final class AppState: ObservableObject {
             PriceCatalogService.saveCached(catalog)
             catalogRules = PriceCatalogService.rules(from: catalog)
             catalogSummary = Self.catalogDescription(catalog, synced: PriceCatalogService.lastSyncDate)
+            LogService.shared.info("价格目录已同步：\(catalog.modelCount) 个模型", subsystem: "Price")
         } catch {
+            LogService.shared.warning("价格目录同步失败: \(error.localizedDescription)", subsystem: "Price")
             if let cached = PriceCatalogService.loadCached() {
                 catalogSummary = Self.catalogDescription(cached, synced: PriceCatalogService.lastSyncDate) + "（更新失败，使用缓存）"
             } else {

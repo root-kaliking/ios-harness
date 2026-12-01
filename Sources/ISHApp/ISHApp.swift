@@ -9,6 +9,12 @@ import SwiftUI
 struct ISHApp: App {
     @StateObject private var appState = AppState()
 
+    init() {
+        // 最早时机安装崩溃捕获，尽量覆盖启动阶段的异常。
+        CrashReporter.install()
+        LogService.shared.info("ISH 启动", subsystem: "App")
+    }
+
     var body: some Scene {
         WindowGroup {
             LaunchView()

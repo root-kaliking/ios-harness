@@ -244,6 +244,10 @@ final class ChatViewModel: ObservableObject {
                     )
                     if rounds == 1 { self.lastTrimmedCount = trimmed.dropped }
                     let requestMessages = trimmed.messages
+                    LogService.shared.info(
+                        "发起请求 协议=\(preset.apiProtocol.rawValue) 模型=\(preset.modelName) 轮次=\(rounds) 消息数=\(requestMessages.count) 裁剪=\(trimmed.dropped)",
+                        subsystem: "Chat"
+                    )
 
                     let stream = self.service.stream(
                         preset: preset,
@@ -285,6 +289,7 @@ final class ChatViewModel: ObservableObject {
                     for call in pendingToolCalls {
                         try Task.checkCancellation()
                         self.activeToolName = call.name
+                        LogService.shared.info("执行工具 \(call.name)（第 \(rounds) 轮）", subsystem: "Tool")
                         let result: ToolResult
                         if let toolDef = tools.first(where: { $0.name == call.name }) {
                             result = await ToolExecutor.execute(call, tool: toolDef)
@@ -295,6 +300,9 @@ final class ChatViewModel: ObservableObject {
                                 content: "工具执行失败：工具「\(call.name)」未在工具列表中定义或未启用。",
                                 isError: true
                             )
+                        }
+                        if result.isError {
+                            LogService.shared.warning("工具 \(result.name) 返回错误", subsystem: "Tool")
                         }
                         self.messages.append(ChatMessage(
                             role: .tool,
@@ -320,13 +328,16 @@ final class ChatViewModel: ObservableObject {
                 }
 
                 if rounds >= Self.maxToolRounds && self.activeToolName == nil {
+                    LogService.shared.warning("工具调用达到上限 \(Self.maxToolRounds) 轮，自动停止", subsystem: "Chat")
                     self.errorMessage = "工具调用已达上限（\(Self.maxToolRounds) 轮），已自动停止以避免循环。"
                 }
                 self.isGenerating = false
             } catch is CancellationError {
+                LogService.shared.info("请求已取消", subsystem: "Chat")
                 self.isGenerating = false
                 self.activeToolName = nil
             } catch {
+                LogService.shared.error("请求失败: \(error.localizedDescription)", subsystem: "Chat")
                 self.isGenerating = false
                 self.activeToolName = nil
                 self.errorMessage = error.localizedDescription

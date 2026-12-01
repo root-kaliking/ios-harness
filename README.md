@@ -43,10 +43,13 @@
 │   │   ├── TokenEstimator.swift  # token 估算 / 上下文裁剪策略
 │   │   ├── PricingService.swift  # 计价规则 / 用量账本 / 费用估算
 │   │   ├── PriceCatalogService.swift # 每日价格目录：下载 / 缓存 / 节流
+│   │   ├── LogService.swift      # 分级日志：内存缓冲 + 落盘 + 导出
+│   │   ├── CrashReporter.swift   # 异常 / 信号崩溃捕获
 │   │   └── KeychainStore.swift   # Keychain 密钥存储
 │   ├── Components/               # 可复用视图组件
 │   │   ├── CodeBlockView.swift   # 代码块：语言标签 + 一键复制
 │   │   ├── ImagePasteSupport.swift # 图片压缩为附件
+│   │   ├── ShareSheet.swift      # 系统分享面板（文件导出）
 │   │   └── ViewModifiers.swift   # SwiftUI 兼容包装
 │   ├── ViewModels/
 │   │   └── ChatViewModel.swift   # 流式追加 / 停止 / 撤销 / 分支重生成与切换
@@ -58,7 +61,8 @@
 │       ├── KeyManagementView.swift # 密钥管理
 │       ├── ToolEditorView.swift  # 工具定义编辑
 │       ├── PromptLibraryView.swift # 提示词库管理
-│       ├── UsageViews.swift      # 用量统计 / 计价规则
+│       ├── UsageViews.swift      # 用量统计 / 计价规则 / 价格目录
+│       ├── LogViewer.swift       # 诊断日志 / 崩溃报告查看与导出
 │       ├── SettingsView.swift    # 全局设置
 │       └── AboutView.swift       # 关于项目
 ├── data/model_prices.json        # 每日更新的模型价格目录（由 CI 生成）
@@ -91,7 +95,8 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 5. ✅ 工具调用 + 远程调度：function calling 解析、多轮执行闭环、本地内置工具、远程 HTTP 调度、风险提示
 6. ✅ 其他附属功能：分支切换 UI、会话批量操作、代码块一键复制、粘贴图片、清除缓存
 7. ✅ 效率增强：Token 用量与费用估算、上下文窗口裁剪、提示词库自定义管理
-8. ✅ 价格自动化（当前）：CI 每日抓取各厂商模型价格提交回仓库，App 启动时带节流拉取更新本地价目表
+8. ✅ 价格自动化：CI 每日抓取各厂商模型价格提交回仓库，App 启动时带节流拉取更新本地价目表
+9. ✅ 诊断与日志（当前）：分级日志、异常/信号崩溃捕获、设置页查看导出分享
 
 ## 持久化说明
 
@@ -131,6 +136,12 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 - **费用估算与每日价格目录**：三级单价来源，命中优先级为「自定义 > 每日价格目录 > 内置参考价」，同组内取最具体（最长）的模型名关键字。目录由 CI 每天从 OpenRouter 公开 API 抓取并归一化（约 450 个模型，含 OpenAI/Anthropic/Google/DeepSeek/通义/Kimi/智谱/腾讯等），提交到 `data/model_prices.json`；App 启动、回到前台、以及运行中每小时检查一次，距上次成功同步满 24 小时才拉取，结果缓存到本地。网络不可用时沿用缓存，无缓存则用内置价。设置页「每日价格目录」可查看来源/模型数/同步时间、开关自动更新或手动刷新。对话页底部显示本会话用量与估算费用。**价格仅为本地估算，实际账单以服务商为准。**
 - **上下文窗口**：每个模型预设可配置上下文窗口大小（默认 128k）。设置页提供四档裁剪策略（关闭/保守/均衡/激进），按字符启发式估算 token，超限则从最早的 message 开始丢弃，始终保留最后一条用户消息及其后续。触发裁剪时对话页顶部会提示省略的条数。估算偏保守，宁可提前裁剪也不超窗口。
 - **提示词库**：输入框上方的快捷模板来自「设置 → 提示词库」，可新增/编辑/删除；内置模板可改内容但不可删，删除后可用「恢复内置」找回。模板库随双轨存储持久化。
+
+## 诊断与日志说明
+
+- **日志**：`LogService` 分级记录（DEBUG/INFO/WARN/ERROR），内存保留最近 1200 条供即时查看，落盘为纯文本 `Application Support/ISH/Logs/app.log`（上限 2 MB，超出保留后半段）。已在 App 启动、模型请求、工具执行、价格同步、数据加载等路径埋点。**只记录事件元信息，不含会话正文与 API 密钥。**
+- **崩溃捕获**：`CrashReporter` 在 `ISHApp.init` 最早时机安装，捕获未捕获异常（`NSSetUncaughtExceptionHandler`）与常见 fatal signal（SIGABRT/SEGV/BUS/FPE/ILL/TRAP），信号处理器只用 POSIX 写文件并保留地址堆栈，写入 `crashes.log`。属尽力而为，不覆盖系统看门狗 / OOM 杀进程。
+- **查看与导出**：设置 → 诊断日志与崩溃报告，可分页浏览应用日志（按级别筛选）与崩溃堆栈，一键清空，并通过系统分享面板导出整份诊断日志（纯文本，含日志与崩溃报告）。导出的文件请检查后再分享。
 
 ## 许可证
 
