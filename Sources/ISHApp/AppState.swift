@@ -356,6 +356,17 @@ final class AppState: ObservableObject {
         installedPlugins[index].isEnabled = enabled
     }
 
+    /// 授权/撤销插件的脚本执行（默认关闭）。脚本能力风险高，必须用户显式授权。
+    func setPluginScriptAuthorized(id: UUID, authorized: Bool) {
+        guard let index = installedPlugins.firstIndex(where: { $0.id == id }),
+              installedPlugins[index].containsScriptTool else { return }
+        installedPlugins[index].scriptAuthorized = authorized
+        LogService.shared.info(
+            authorized ? "已授权插件脚本执行：\(installedPlugins[index].manifest.name)" : "已撤销插件脚本授权：\(installedPlugins[index].manifest.name)",
+            subsystem: "Script"
+        )
+    }
+
     /// 是否已存在同 id 插件（URL 安装前判重）。
     func hasPlugin(id: String) -> Bool {
         installedPlugins.contains { $0.manifest.id == id }

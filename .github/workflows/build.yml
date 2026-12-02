@@ -80,7 +80,8 @@ jobs:
                 groups: [Unsigned]
                 base:
                   PRODUCT_BUNDLE_IDENTIFIER: com.kaliking.ish
-                  CODE_SIGN_ENTITLEMENTS: __WORKSPACE__/Config/App.entitlements
+                  # 主 App 脚本引擎需要 JIT 权限（dynamic-codesigning）；扩展不需要
+                  CODE_SIGN_ENTITLEMENTS: __WORKSPACE__/Config/App-JIT.entitlements
                   # 自定义 Info.plist：含 URL Scheme(ish://)、麦克风/语音识别权限、Scene 配置
                   INFOPLIST_FILE: __WORKSPACE__/Config/App-Info.plist
                   GENERATE_INFOPLIST_FILE: NO
@@ -145,8 +146,9 @@ jobs:
           rm -f "$APP/embedded.mobileprovision"
 
           ENT="$GITHUB_WORKSPACE/Config/App.entitlements"
-          # 主二进制
-          ldid -S"$ENT" "$APP/ISH"
+          ENT_JIT="$GITHUB_WORKSPACE/Config/App-JIT.entitlements"
+          # 主二进制：用含 dynamic-codesigning 的 entitlement 伪签（脚本 JIT）
+          ldid -S"$ENT_JIT" "$APP/ISH"
           # 扩展二进制（archive 会自动嵌入 PlugIns/）
           for appex in "$APP"/PlugIns/*.appex; do
             [ -d "$appex" ] || continue

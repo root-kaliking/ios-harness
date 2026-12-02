@@ -50,6 +50,14 @@ enum ToolExecutor {
             case .remote:
                 result = try await executeRemote(call, tool: tool)
                 isError = false
+            case .script:
+                let args = parseArguments(call.arguments)
+                result = try await JSScriptExecutor.execute(
+                    code: tool.scriptCode,
+                    args: args,
+                    timeout: tool.scriptTimeout
+                )
+                isError = false
             }
         } catch {
             result = "工具执行失败：\(error.localizedDescription)"

@@ -202,6 +202,25 @@ private struct ToolDetailView: View {
                         .foregroundStyle(.orange)
                 }
             }
+
+            if tool.source == .script {
+                Section {
+                    TextEditor(text: $tool.scriptCode)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(minHeight: 180)
+                        .textInputAutocapitalization(.never)
+                    Stepper("超时 \(Int(tool.scriptTimeout)) 秒", value: $tool.scriptTimeout, in: 1...60, step: 1)
+                } header: { Text("脚本代码") } footer: {
+                    Text("定义全局函数 run(args)，args 为模型生成的参数对象；返回值（字符串或对象）回填给模型。可调用 ish.log/now/uuid/base64Encode/base64Decode。上限 64 KB。")
+                }
+
+                Section {
+                    Label("脚本在本机 JavaScriptCore 沙盒执行，无法访问网络、文件或系统 API。但死循环脚本会占用后台线程至超时（默认 5 秒）。请仅运行你编写或信任的脚本。",
+                          systemImage: "exclamationmark.shield")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } header: { Text("脚本说明") }
+            }
         }
         .navigationTitle("工具详情")
         .navigationBarTitleDisplayMode(.inline)

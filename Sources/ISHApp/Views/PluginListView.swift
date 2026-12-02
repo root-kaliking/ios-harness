@@ -253,10 +253,17 @@ private struct PluginRow: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Text("\(plugin.source.title) · \(plugin.manifest.effectiveCapabilities.map(\.title).joined(separator: "、"))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if plugin.containsScriptTool {
+                        Image(systemName: plugin.scriptAuthorized ? "chevron.left.forwardslash.chevron.right" : "lock")
+                            .font(.caption2)
+                            .foregroundStyle(plugin.scriptAuthorized ? .orange : .secondary)
+                    }
+                    Text("\(plugin.source.title) · \(plugin.manifest.effectiveCapabilities.map(\.title).joined(separator: "、"))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer()
             if let index {
@@ -276,6 +283,7 @@ private struct PluginDetailView: View {
     let pluginID: UUID
     @State private var showExport = false
     @State private var exportURL: URL?
+    @State private var showScriptAuthConfirm = false
 
     private var plugin: InstalledPlugin? {
         appState.installedPlugins.first { $0.id == pluginID }
@@ -296,6 +304,14 @@ private struct PluginDetailView: View {
             if let url = exportURL {
                 ShareActivityView(url: url)
             }
+        }
+        .alert("授权脚本执行？", isPresented: $showScriptAuthConfirm) {
+            Button("取消", role: .cancel) { }
+            Button("授权", role: .destructive) {
+                appState.setPluginScriptAuthorized(id: pluginID, authorized: true)
+            }
+        } message: {
+            Text("该插件含 JavaScript 脚本工具，授权后将在设备本地的 JavaScriptCore 沙盒中执行。脚本无法访问网络、文件或系统 API，但恶意或死循环脚本仍可能占用 CPU 与内存。请仅授权你信任的来源。")
         }
     }
 
@@ -324,7 +340,30 @@ private struct PluginDetailView: View {
                     Label(capability.title, systemImage: "checkmark.circle")
                 }
             } header: { Text("能力声明") } footer: {
-                Text("远程调度能力会向外部地址发起请求，请确认来源可信。")
+                Text("远程调度会向外部地址发起请求；脚本会在本机 JavaScriptCore 沙盒执行。请确认来源可信。")
+            }
+
+            // 脚本执行授权：默认关闭，需用户显式开启；只对该插件的脚本工具生效。
+            if plugin.containsScriptTool {
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { plugin.scriptAuthorized },
+                        set: { newValue in
+                            if newValue {
+                                showScriptAuthConfirm = true
+                            } else {
+                                appState.setPluginScriptAuthorized(id: pluginID, authorized: false)
+                            }
+                        }
+                    )) {
+                        Label("允许执行脚本", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                    .toggleStyle(.switch)
+                } header: { Text("脚本执行授权") } footer: {
+                    Text(plugin.scriptAuthorized
+                         ? "已授权：该插件的脚本工具会在本机 JavaScriptCore 沙盒中运行。若脚本异常，可随时关闭。"
+                         : "默认关闭。脚本能进行本地计算，但无法访问网络、文件或系统 API；仍建议仅授权可信来源，避免死循环脚本占用资源。")
+                }
             }
 
             if !manifest.tools.isEmpty {
@@ -337,7 +376,7 @@ private struct PluginDetailView: View {
                                 Spacer()
                                 Text(tool.source.title)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(tool.source == .script ? .orange : .secondary)
                             }
                             Text(tool.toolDescription)
                                 .font(.caption)

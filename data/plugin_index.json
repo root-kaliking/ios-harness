@@ -1,13 +1,16 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-03T00:00:00Z",
+  "generatedAt": "2026-12-03T01:00:00Z",
   "source": "ISH 官方插件索引（随 App 版本发布，非自动抓取）",
-  "pluginCount": 3,
+  "pluginCount": 4,
   "plugins": [
     {
       "id": "com.kaliking.ish.timekit",
       "category": "实用工具",
-      "tags": ["时间", "本地工具"],
+      "tags": [
+        "时间",
+        "本地工具"
+      ],
       "featured": true,
       "manifest": {
         "id": "com.kaliking.ish.timekit",
@@ -15,7 +18,10 @@
         "version": "1.0",
         "author": "ISH",
         "pluginDescription": "为模型注入时间感知能力：回答与时间相关的问题时，优先调用 get_current_time 工具获取准确时间，避免凭记忆猜测日期。",
-        "capabilities": ["local_tool", "prompt"],
+        "capabilities": [
+          "local_tool",
+          "prompt"
+        ],
         "tools": [
           {
             "id": "A1B2C3D4-0001-4000-8000-000000000001",
@@ -37,7 +43,10 @@
     {
       "id": "com.kaliking.ish.codereview",
       "category": "开发",
-      "tags": ["代码审查", "提示词"],
+      "tags": [
+        "代码审查",
+        "提示词"
+      ],
       "featured": true,
       "manifest": {
         "id": "com.kaliking.ish.codereview",
@@ -45,7 +54,10 @@
         "version": "1.0",
         "author": "ISH",
         "pluginDescription": "注入资深代码审查人格，并提供「审查并优化」快捷指令。所有分析在对话中完成，不访问网络。",
-        "capabilities": ["prompt", "command"],
+        "capabilities": [
+          "prompt",
+          "command"
+        ],
         "tools": [],
         "commands": [
           {
@@ -61,7 +73,10 @@
     {
       "id": "com.kaliking.ish.translator",
       "category": "写作",
-      "tags": ["翻译", "快捷指令"],
+      "tags": [
+        "翻译",
+        "快捷指令"
+      ],
       "featured": false,
       "manifest": {
         "id": "com.kaliking.ish.translator",
@@ -69,7 +84,10 @@
         "version": "1.0",
         "author": "ISH",
         "pluginDescription": "提供中英互译两条快捷指令与翻译准则提示词，翻译时保留语气与专业术语的一致性。",
-        "capabilities": ["prompt", "command"],
+        "capabilities": [
+          "prompt",
+          "command"
+        ],
         "tools": [],
         "commands": [
           {
@@ -86,6 +104,45 @@
           }
         ],
         "promptSnippet": "翻译时先理解上下文，保留原文语气、格式与专业术语的一致性；遇到多义词结合语境选择最恰当的译法。"
+      }
+    },
+    {
+      "id": "com.kaliking.ish.textstats",
+      "category": "脚本示例",
+      "tags": [
+        "脚本",
+        "文本统计",
+        "本地计算"
+      ],
+      "featured": true,
+      "manifest": {
+        "id": "com.kaliking.ish.textstats",
+        "name": "文本深度统计（脚本示例）",
+        "version": "1.0",
+        "author": "ISH",
+        "pluginDescription": "演示 P2 脚本能力：用 JavaScriptCore 在设备本地统计字符/行/词与唯一词数，并调用 ish.log/now/uuid 桥接。首次使用需在插件详情中显式授权脚本执行。脚本无法访问网络、文件或系统 API。",
+        "capabilities": [
+          "script",
+          "prompt"
+        ],
+        "tools": [
+          {
+            "id": "B1B2C3D4-0001-4000-8000-000000000001",
+            "name": "text_stats",
+            "toolDescription": "深度统计给定文本的字符数、行数、词数与唯一词数（纯本地脚本计算）。参数 text 为待统计文本。",
+            "source": "script",
+            "parametersSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"待统计文本\"}},\"required\":[\"text\"]}",
+            "isEnabled": true,
+            "remoteEndpoint": "",
+            "remoteMethod": "post",
+            "remoteHeaders": {},
+            "remoteTimeout": 30,
+            "scriptCode": "// ISH 脚本工具示例：文本深度统计（纯本地计算，无网络/文件访问）\n// 约定：定义全局函数 run(args)，返回字符串或对象。\nfunction run(args) {\n  var text = (args && args.text) ? String(args.text) : \"\";\n  ish.log(\"text-stats 开始统计，长度=\" + text.length);\n\n  var chars = text.length;\n  var lines = text.split(\"\\n\").length;\n  var words = (text.match(/\\S+/g) || []).length;\n  var lower = text.toLowerCase();\n  var tokens = lower.match(/[a-z0-9]+/g) || [];\n  var unique = {};\n  for (var i = 0; i < tokens.length; i++) { unique[tokens[i]] = 1; }\n  var uniqueCount = Object.keys(unique).length;\n  var id = ish.uuid();\n\n  return {\n    \"chars\": chars,\n    \"lines\": lines,\n    \"words\": words,\n    \"unique_terms\": uniqueCount,\n    \"checked_at_ms\": ish.now(),\n    \"ref\": id\n  };\n}\n",
+            "scriptTimeout": 5
+          }
+        ],
+        "commands": [],
+        "promptSnippet": null
       }
     }
   ]

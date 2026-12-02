@@ -9,6 +9,7 @@ import Foundation
 enum PluginCapability: String, Codable, CaseIterable, Identifiable, Sendable {
     case localTool = "local_tool"
     case remoteTool = "remote_tool"
+    case script = "script"
     case prompt = "prompt"
     case command = "command"
 
@@ -18,6 +19,7 @@ enum PluginCapability: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .localTool: return "本地工具"
         case .remoteTool: return "远程调度"
+        case .script: return "脚本"
         case .prompt: return "提示词片段"
         case .command: return "快捷指令"
         }
@@ -104,6 +106,7 @@ struct PluginManifest: Identifiable, Codable, Hashable, Sendable {
         var result: [PluginCapability] = []
         if tools.contains(where: { $0.source == .local }) { result.append(.localTool) }
         if tools.contains(where: { $0.source == .remote }) { result.append(.remoteTool) }
+        if tools.contains(where: { $0.source == .script }) { result.append(.script) }
         if promptSnippet != nil, !(promptSnippet?.isEmpty ?? true) { result.append(.prompt) }
         if !commands.isEmpty { result.append(.command) }
         return result
@@ -117,23 +120,32 @@ struct InstalledPlugin: Identifiable, Codable, Hashable, Sendable {
     var isEnabled: Bool
     var installedAt: Date
     var source: PluginSource
+    /// 是否授权执行脚本工具：默认关闭，含脚本的插件必须用户显式授权后脚本工具才生效。
+    var scriptAuthorized: Bool
+
+    /// 该插件是否包含脚本工具。
+    var containsScriptTool: Bool {
+        manifest.tools.contains { $0.source == .script && $0.isEnabled }
+    }
 
     init(
         id: UUID = UUID(),
         manifest: PluginManifest,
         isEnabled: Bool = true,
         installedAt: Date = Date(),
-        source: PluginSource = .imported
+        source: PluginSource = .imported,
+        scriptAuthorized: Bool = false
     ) {
         self.id = id
         self.manifest = manifest
         self.isEnabled = isEnabled
         self.installedAt = installedAt
         self.source = source
+        self.scriptAuthorized = scriptAuthorized
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, manifest, isEnabled, installedAt, source
+        case id, manifest, isEnabled, installedAt, source, scriptAuthorized
     }
 
     init(from decoder: Decoder) throws {
@@ -143,5 +155,6 @@ struct InstalledPlugin: Identifiable, Codable, Hashable, Sendable {
         isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         installedAt = try c.decodeIfPresent(Date.self, forKey: .installedAt) ?? Date()
         source = try c.decodeIfPresent(PluginSource.self, forKey: .source) ?? .imported
+        scriptAuthorized = try c.decodeIfPresent(Bool.self, forKey: .scriptAuthorized) ?? false
     }
 }

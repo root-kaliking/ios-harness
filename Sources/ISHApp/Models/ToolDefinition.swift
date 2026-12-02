@@ -9,6 +9,7 @@ import Foundation
 enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case local
     case remote
+    case script
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .local: return "本地工具"
         case .remote: return "远程调度"
+        case .script: return "脚本"
         }
     }
 }
@@ -52,6 +54,12 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     /// 单次远程调用超时（秒）。
     var remoteTimeout: TimeInterval
 
+    // MARK: - 脚本工具配置（仅 source == .script 时生效）
+    /// JavaScript 源码，约定定义全局函数 run(args)，args 为参数对象，返回值转成字符串回填。
+    var scriptCode: String
+    /// 脚本执行超时（秒），防止死循环占用线程。
+    var scriptTimeout: TimeInterval
+
     init(
         id: UUID = UUID(),
         name: String = "",
@@ -62,7 +70,9 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         remoteEndpoint: String = "",
         remoteMethod: ToolHTTPMethod = .post,
         remoteHeaders: [String: String] = [:],
-        remoteTimeout: TimeInterval = 30
+        remoteTimeout: TimeInterval = 30,
+        scriptCode: String = "",
+        scriptTimeout: TimeInterval = 5
     ) {
         self.id = id
         self.name = name
@@ -74,6 +84,8 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         self.remoteMethod = remoteMethod
         self.remoteHeaders = remoteHeaders
         self.remoteTimeout = remoteTimeout
+        self.scriptCode = scriptCode
+        self.scriptTimeout = scriptTimeout
     }
 
     /// 自定义解码：远程调度字段为后加字段，旧版本 data 缺失时用默认值填充，
@@ -81,6 +93,7 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, toolDescription, source, parametersSchema, isEnabled
         case remoteEndpoint, remoteMethod, remoteHeaders, remoteTimeout
+        case scriptCode, scriptTimeout
     }
 
     init(from decoder: Decoder) throws {
@@ -95,5 +108,7 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         remoteMethod = try c.decodeIfPresent(ToolHTTPMethod.self, forKey: .remoteMethod) ?? .post
         remoteHeaders = try c.decodeIfPresent([String: String].self, forKey: .remoteHeaders) ?? [:]
         remoteTimeout = try c.decodeIfPresent(TimeInterval.self, forKey: .remoteTimeout) ?? 30
+        scriptCode = try c.decodeIfPresent(String.self, forKey: .scriptCode) ?? ""
+        scriptTimeout = try c.decodeIfPresent(TimeInterval.self, forKey: .scriptTimeout) ?? 5
     }
 }

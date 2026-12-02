@@ -166,8 +166,14 @@ struct SettingsView: View {
                 } label: {
                     Label("请求调试面板", systemImage: "ladybeetle")
                 }
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("脚本引擎", systemImage: "chevron.left.forwardslash.chevron.right")
+                    Text(JSScriptExecutor.engineStatus.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } header: { Text("诊断") } footer: {
-                Text("日志不含会话正文与 API 密钥；请求调试面板会记录请求体与 SSE 原文（密钥已脱敏），分享前请确认。")
+                Text(JSScriptExecutor.engineStatus.detail + " 日志不含会话正文与 API 密钥；请求调试面板会记录请求体与 SSE 原文（密钥已脱敏），分享前请确认。")
             }
 
             Section {

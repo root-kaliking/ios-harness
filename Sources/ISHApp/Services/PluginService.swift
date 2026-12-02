@@ -15,6 +15,8 @@ enum PluginError: LocalizedError {
     case invalidSchema(String)
     case tooLarge
     case versionTooNew(String)
+    case scriptTooLarge(String)
+    case invalidScriptTimeout(String)
 
     var errorDescription: String? {
         switch self {
@@ -34,6 +36,10 @@ enum PluginError: LocalizedError {
             return "插件清单过大（上限 512 KB），请精简后重试。"
         case .versionTooNew(let version):
             return "插件版本 \(version) 高于当前支持的清单版本 1。"
+        case .scriptTooLarge(let name):
+            return "脚本工具「\(name)」的代码过大（上限 64 KB）。"
+        case .invalidScriptTimeout(let name):
+            return "脚本工具「\(name)」的超时须在 1–60 秒之间。"
         }
     }
 }
@@ -48,6 +54,8 @@ enum PluginService {
     static let schemaVersion = 1
     /// 清单文件大小上限，防止超大 JSON 撑爆内存。
     private static let maxManifestBytes = 512 * 1024
+    /// 单个脚本工具源码上限（64 KB）。
+    static let maxScriptBytes = 64 * 1024
 
     // MARK: - 解析与校验
 
@@ -106,6 +114,16 @@ enum PluginService {
                 guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else {
                     throw PluginError.invalidEndpoint(tool.remoteEndpoint)
                 }
+            case .script:
+                guard !tool.scriptCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginError.missingField("tools[].scriptCode")
+                }
+                guard tool.scriptCode.utf8.count <= PluginService.maxScriptBytes else {
+                    throw PluginError.scriptTooLarge(name)
+                }
+                guard tool.scriptTimeout >= 1, tool.scriptTimeout <= 60 else {
+                    throw PluginError.invalidScriptTimeout(name)
+                }
             }
         }
 
@@ -138,6 +156,8 @@ enum PluginService {
         }
         for plugin in plugins where plugin.isEnabled {
             for tool in plugin.manifest.tools where tool.isEnabled {
+                // 脚本工具必须用户显式授权插件后才暴露给模型，默认关闭。
+                if tool.source == .script && !plugin.scriptAuthorized { continue }
                 let key = tool.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !key.isEmpty, !names.contains(key) else { continue }
                 names.insert(key)
