@@ -44,7 +44,7 @@ struct SharedPayload: Identifiable, Codable, Sendable {
 enum DeepLinkService {
     static let scheme = "ish"
 
-    enum Route: Equatable {
+    enum Route {
         case new
         case chat(id: UUID)
         case share(SharedPayload)
