@@ -44,16 +44,21 @@ struct ContentView: View {
         .task {
             // 进入主界面即触发一次（内部有 24h 节流），随后每小时检查一次。
             await appState.refreshPricesIfNeeded()
+            await appState.refreshPluginIndexIfNeeded()
             // iCloud 会话合并（开关开启且可用时）。
             appState.mergeFromiCloudIfNeeded()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3600 * 1_000_000_000)
                 await appState.refreshPricesIfNeeded()
+                await appState.refreshPluginIndexIfNeeded()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             // 回到前台时检查一次，覆盖 App 在后台跨天的场景。
-            Task { await appState.refreshPricesIfNeeded() }
+            Task {
+                await appState.refreshPricesIfNeeded()
+                await appState.refreshPluginIndexIfNeeded()
+            }
             // Share Extension 写入的待处理内容。
             appState.drainSharedPayloads()
         }

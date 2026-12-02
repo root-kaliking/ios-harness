@@ -33,15 +33,24 @@ final class ChatViewModel: ObservableObject {
     @Published private var branchSelections: [UUID: UUID] = [:]
 
     private let appState: AppState
+    /// 所属会话 id，用于按会话作用域过滤插件对系统提示词的贡献；nil（如预览）时退回全局。
+    private let sessionID: UUID?
     private let service = ChatService()
     private var streamTask: Task<Void, Never>?
 
     /// 工具调用最大轮次，防止模型反复调用导致死循环。
     private static let maxToolRounds = 8
 
-    init(messages: [ChatMessage], appState: AppState) {
+    init(messages: [ChatMessage], appState: AppState, sessionID: UUID? = nil) {
         self.messages = messages
         self.appState = appState
+        self.sessionID = sessionID
+    }
+
+    /// 本会话生效的系统提示词（插件片段按会话作用域过滤）。
+    private var scopedSystemPrompt: String {
+        if let sessionID { return appState.effectiveSystemPrompt(in: sessionID) }
+        return appState.effectiveSystemPrompt
     }
 
     // MARK: - 发送 / 停止 / 撤销 / 重新生成
@@ -260,7 +269,7 @@ final class ChatViewModel: ObservableObject {
                     let stream = self.service.stream(
                         preset: preset,
                         messages: requestMessages,
-                        systemPrompt: self.appState.effectiveSystemPrompt,
+                        systemPrompt: self.scopedSystemPrompt,
                         apiKey: apiKey,
                         tools: tools
                     )

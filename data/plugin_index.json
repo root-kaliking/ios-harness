@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T00:00:00Z",
+  "source": "ISH 官方插件索引（随 App 版本发布，非自动抓取）",
+  "pluginCount": 3,
+  "plugins": [
+    {
+      "id": "com.kaliking.ish.timekit",
+      "category": "实用工具",
+      "tags": ["时间", "本地工具"],
+      "featured": true,
+      "manifest": {
+        "id": "com.kaliking.ish.timekit",
+        "name": "时间助手",
+        "version": "1.0",
+        "author": "ISH",
+        "pluginDescription": "为模型注入时间感知能力：回答与时间相关的问题时，优先调用 get_current_time 工具获取准确时间，避免凭记忆猜测日期。",
+        "capabilities": ["local_tool", "prompt"],
+        "tools": [
+          {
+            "id": "A1B2C3D4-0001-4000-8000-000000000001",
+            "name": "get_current_time",
+            "toolDescription": "获取当前时间。参数 timezone 为时区名（如 Asia/Shanghai、UTC），可选。",
+            "source": "local",
+            "parametersSchema": "{\"type\":\"object\",\"properties\":{\"timezone\":{\"type\":\"string\",\"description\":\"时区名，默认 UTC\"}}}",
+            "isEnabled": true,
+            "remoteEndpoint": "",
+            "remoteMethod": "post",
+            "remoteHeaders": {},
+            "remoteTimeout": 30
+          }
+        ],
+        "commands": [],
+        "promptSnippet": "涉及日期、时间、时区的问题，请先调用 get_current_time 工具获取准确时间再回答，不要依赖记忆中的日期。"
+      }
+    },
+    {
+      "id": "com.kaliking.ish.codereview",
+      "category": "开发",
+      "tags": ["代码审查", "提示词"],
+      "featured": true,
+      "manifest": {
+        "id": "com.kaliking.ish.codereview",
+        "name": "代码审查员",
+        "version": "1.0",
+        "author": "ISH",
+        "pluginDescription": "注入资深代码审查人格，并提供「审查并优化」快捷指令。所有分析在对话中完成，不访问网络。",
+        "capabilities": ["prompt", "command"],
+        "tools": [],
+        "commands": [
+          {
+            "id": "A1B2C3D4-0002-4000-8000-000000000002",
+            "title": "审查并优化",
+            "content": "请审查以下代码，指出潜在问题（正确性、性能、安全、可读性）并给出改进版本：\n",
+            "isBuiltIn": false
+          }
+        ],
+        "promptSnippet": "你是一位资深代码审查员。审查代码时请依次检查：正确性、边界条件、性能、安全性与可维护性，并给出具体可执行的改进建议。"
+      }
+    },
+    {
+      "id": "com.kaliking.ish.translator",
+      "category": "写作",
+      "tags": ["翻译", "快捷指令"],
+      "featured": false,
+      "manifest": {
+        "id": "com.kaliking.ish.translator",
+        "name": "翻译专家",
+        "version": "1.0",
+        "author": "ISH",
+        "pluginDescription": "提供中英互译两条快捷指令与翻译准则提示词，翻译时保留语气与专业术语的一致性。",
+        "capabilities": ["prompt", "command"],
+        "tools": [],
+        "commands": [
+          {
+            "id": "A1B2C3D4-0003-4000-8000-000000000003",
+            "title": "译成中文",
+            "content": "请将以下内容翻译成中文，保留语气与专业术语：\n",
+            "isBuiltIn": false
+          },
+          {
+            "id": "A1B2C3D4-0004-4000-8000-000000000004",
+            "title": "译成英文",
+            "content": "Please translate the following into natural English, preserving tone and terminology:\n",
+            "isBuiltIn": false
+          }
+        ],
+        "promptSnippet": "翻译时先理解上下文，保留原文语气、格式与专业术语的一致性；遇到多义词结合语境选择最恰当的译法。"
+      }
+    }
+  ]
+}

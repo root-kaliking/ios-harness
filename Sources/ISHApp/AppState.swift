@@ -54,9 +54,63 @@ final class AppState: ObservableObject {
         PluginService.mergeCommands(userTemplates: promptTemplates, plugins: installedPlugins)
     }
 
-    /// 插件合并后的系统提示词。
+    /// 插件合并后的系统提示词（全局作用域，供非会话场景使用）。
     var effectiveSystemPrompt: String {
         PluginService.composeSystemPrompt(base: systemPrompt, plugins: installedPlugins)
+    }
+
+    // MARK: - 在线插件索引
+    /// 从仓库 raw 同步的在线插件条目（条目内嵌完整 manifest，缓存优先）。
+    @Published var pluginIndex: [PluginIndexEntry] = []
+    /// 索引来源与生成时间的可读描述。
+    @Published var pluginIndexSummary: String = "尚未同步"
+    /// 正在拉取插件索引。
+    @Published var isRefreshingPluginIndex = false
+
+    // MARK: - 会话级插件作用域
+    /// 会话 id(uuidString) → 该会话内禁用的插件 manifest.id 集合。
+    /// 用独立 UserDefaults 映射，不改 ChatSession 结构（零 schema 风险）；
+    /// 空集/缺省表示该会话允许全部已启用插件。
+    @Published var sessionDisabledPlugins: [String: [String]] {
+        didSet { Self.saveJSON(sessionDisabledPlugins, key: Self.sessionPluginsKey) }
+    }
+
+    /// 某会话当前生效的插件（全局已启用 + 该会话未禁用）。
+    func pluginsActive(in sessionID: UUID) -> [InstalledPlugin] {
+        let disabled = Set(sessionDisabledPlugins[sessionID.uuidString] ?? [])
+        return installedPlugins.filter { $0.isEnabled && !disabled.contains($0.manifest.id) }
+    }
+
+    /// 某会话合并后的工具集。
+    func effectiveTools(in sessionID: UUID) -> [ToolDefinition] {
+        PluginService.mergeTools(userTools: tools, plugins: pluginsActive(in: sessionID))
+    }
+
+    /// 某会话合并后的快捷指令集。
+    func effectiveCommands(in sessionID: UUID) -> [PromptTemplate] {
+        PluginService.mergeCommands(userTemplates: promptTemplates, plugins: pluginsActive(in: sessionID))
+    }
+
+    /// 某会话合并后的系统提示词。
+    func effectiveSystemPrompt(in sessionID: UUID) -> String {
+        PluginService.composeSystemPrompt(base: systemPrompt, plugins: pluginsActive(in: sessionID))
+    }
+
+    /// 切换某会话内某插件的启用状态（会话级作用域）。
+    func setPlugin(_ manifestID: String, enabledIn sessionID: UUID, enabled: Bool) {
+        let key = sessionID.uuidString
+        var disabled = Set(sessionDisabledPlugins[key] ?? [])
+        if enabled { disabled.remove(manifestID) } else { disabled.insert(manifestID) }
+        if disabled.isEmpty {
+            sessionDisabledPlugins.removeValue(forKey: key)
+        } else {
+            sessionDisabledPlugins[key] = disabled.sorted()
+        }
+    }
+
+    /// 某会话内该插件是否生效。
+    func isPlugin(_ manifestID: String, enabledIn sessionID: UUID) -> Bool {
+        !(sessionDisabledPlugins[sessionID.uuidString] ?? []).contains(manifestID)
     }
 
     /// 上下文裁剪策略（UserDefaults 持久化）。
@@ -114,6 +168,7 @@ final class AppState: ObservableObject {
     private static let autoUpdatePricesKey = "ish.price.autoUpdate"
     private static let iCloudSyncKey = "ish.icloud.enabled"
     private static let pluginsKey = "ish.plugins.installed"
+    private static let sessionPluginsKey = "ish.plugins.sessionScope"
 
     init(store: SessionStoring? = nil) {
         self.store = store ?? StoreFactory.makeStore()
@@ -125,6 +180,7 @@ final class AppState: ObservableObject {
         self.priceRules = Self.loadJSON([PriceRule].self, key: Self.priceRulesKey) ?? []
         self.autoUpdatePrices = UserDefaults.standard.object(forKey: Self.autoUpdatePricesKey) as? Bool ?? true
         self.installedPlugins = Self.loadJSON([InstalledPlugin].self, key: Self.pluginsKey) ?? []
+        self.sessionDisabledPlugins = Self.loadJSON([String: [String]].self, key: Self.sessionPluginsKey) ?? [:]
         let savedCloud = UserDefaults.standard.object(forKey: Self.iCloudSyncKey) as? Bool ?? false
         // iCloud 不可用时（未登录 / TrollStore 无签名）强制关闭，避免误导用户。
         self.iCloudSyncEnabled = iCloudSyncService.isAvailable ? savedCloud : false
@@ -133,6 +189,12 @@ final class AppState: ObservableObject {
         if let cached = PriceCatalogService.loadCached() {
             self.catalogRules = PriceCatalogService.rules(from: cached)
             self.catalogSummary = Self.catalogDescription(cached, synced: PriceCatalogService.lastSyncDate)
+        }
+
+        // 插件索引同理：缓存优先，网络刷新是可选增强。
+        if let cached = PluginIndexService.loadCached() {
+            self.pluginIndex = cached.plugins
+            self.pluginIndexSummary = Self.pluginIndexDescription(cached, synced: PluginIndexService.lastSyncDate)
         }
 
         load()
@@ -150,6 +212,13 @@ final class AppState: ObservableObject {
         formatter.dateStyle = .short
         formatter.timeStyle = .short
         return formatter.string(from: date)
+    }
+
+    /// 插件索引状态描述：数量、生成时间、本地同步时间。
+    private static func pluginIndexDescription(_ index: PluginIndex, synced: Date?) -> String {
+        let generated = PluginIndexService.formattedGeneratedAt(index)
+        let when = synced.map { "同步于 \(shortDate($0))" } ?? "已缓存"
+        return "\(index.pluginCount) 个插件 · \(generated) · \(when)"
     }
 
     var colorScheme: ColorScheme? {
@@ -175,6 +244,7 @@ final class AppState: ObservableObject {
 
     func deleteSession(id: UUID) {
         sessions.removeAll { $0.id == id }
+        sessionDisabledPlugins.removeValue(forKey: id.uuidString)
         try? store.deleteSession(id: id)
     }
 
@@ -183,6 +253,7 @@ final class AppState: ObservableObject {
         guard !ids.isEmpty else { return }
         sessions.removeAll { ids.contains($0.id) }
         for id in ids {
+            sessionDisabledPlugins.removeValue(forKey: id.uuidString)
             try? store.deleteSession(id: id)
         }
     }
@@ -471,6 +542,41 @@ final class AppState: ObservableObject {
                 catalogSummary = "价格目录暂不可用，使用内置参考价"
             }
         }
+    }
+
+    // MARK: - 插件索引更新
+
+    /// 启动/定时调用。遵循 24h 节流；force 用于用户手动刷新。
+    /// 失败时静默保留缓存索引，不影响使用。
+    @MainActor
+    func refreshPluginIndexIfNeeded(force: Bool = false) async {
+        guard PluginIndexService.shouldRefresh(
+            force: force,
+            interval: PluginIndexService.defaultRefreshInterval
+        ) else { return }
+
+        isRefreshingPluginIndex = true
+        defer { isRefreshingPluginIndex = false }
+        do {
+            let index = try await PluginIndexService.fetch()
+            PluginIndexService.saveCached(index)
+            pluginIndex = index.plugins
+            pluginIndexSummary = Self.pluginIndexDescription(index, synced: PluginIndexService.lastSyncDate)
+            LogService.shared.info("插件索引已同步：\(index.pluginCount) 个插件", subsystem: "Plugin")
+        } catch {
+            LogService.shared.warning("插件索引同步失败: \(error.localizedDescription)", subsystem: "Plugin")
+            if let cached = PluginIndexService.loadCached() {
+                pluginIndexSummary = Self.pluginIndexDescription(cached, synced: PluginIndexService.lastSyncDate) + "（更新失败，使用缓存）"
+            } else {
+                pluginIndexSummary = "在线插件索引暂不可用"
+            }
+        }
+    }
+
+    /// 从在线索引安装插件：直接安装内嵌 manifest（已完成本地校验）。
+    @discardableResult
+    func installPluginFromIndex(_ entry: PluginIndexEntry) -> InstalledPlugin {
+        installPlugin(entry.manifest, source: .url)
     }
 
     // MARK: - 外部意图处理

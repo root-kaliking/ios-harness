@@ -326,7 +326,7 @@ private struct ChatSessionContainer: View {
     init(session: ChatSession, appState: AppState) {
         self.session = session
         self.appState = appState
-        let vm = ChatViewModel(messages: session.messages, appState: appState)
+        let vm = ChatViewModel(messages: session.messages, appState: appState, sessionID: session.id)
         // 自动生成标题：仅在会话仍是默认标题时覆盖，避免覆盖用户手动命名。
         vm.onTitleGenerated = { [weak appState] title in
             guard let appState,

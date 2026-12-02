@@ -12,8 +12,34 @@ struct PluginListView: View {
     @EnvironmentObject private var appState: AppState
     @State private var showImporter = false
     @State private var showPasteImport = false
+    @State private var segment: Segment = .installed
+
+    private enum Segment: String, CaseIterable, Identifiable {
+        case installed = "已安装"
+        case online = "在线"
+        var id: String { rawValue }
+    }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("插件分类", selection: $segment) {
+                ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+
+            switch segment {
+            case .installed: installedList
+            case .online: onlineList
+            }
+        }
+        .navigationTitle("插件")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private var installedList: some View {
         List {
             if appState.installedPlugins.isEmpty {
                 Section {
@@ -90,6 +116,118 @@ struct PluginListView: View {
         case .failure(let error):
             appState.pluginInstallMessage = "导入失败：\(error.localizedDescription)"
         }
+    }
+
+    // MARK: - 在线插件市场
+
+    @ViewBuilder
+    private var onlineList: some View {
+        List {
+            Section {
+                HStack {
+                    Image(systemName: "cloud")
+                        .foregroundStyle(Color.accentColor)
+                    Text(appState.pluginIndexSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if appState.isRefreshingPluginIndex {
+                        ProgressView()
+                    } else {
+                        Button {
+                            Task { await appState.refreshPluginIndexIfNeeded(force: true) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                }
+            } footer: {
+                Text("索引来自官方仓库，随 App 版本发布；内嵌完整清单，安装前请核对能力声明。")
+            }
+
+            if appState.pluginIndex.isEmpty {
+                Section {
+                    VStack(spacing: 10) {
+                        Image(systemName: "square.stack.3d.up.slash")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.secondary)
+                        Text(appState.isRefreshingPluginIndex ? "正在获取在线插件…" : "暂无在线插件")
+                            .font(.headline)
+                        if !appState.isRefreshingPluginIndex {
+                            Button("重新加载") {
+                                Task { await appState.refreshPluginIndexIfNeeded(force: true) }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                }
+            } else {
+                ForEach(appState.pluginIndex) { entry in
+                    OnlinePluginRow(entry: entry)
+                }
+            }
+        }
+        .refreshable {
+            await appState.refreshPluginIndexIfNeeded(force: true)
+        }
+    }
+}
+
+/// 在线插件行：展示市场元数据、能力声明与一键安装。
+private struct OnlinePluginRow: View {
+    @EnvironmentObject private var appState: AppState
+    let entry: PluginIndexEntry
+
+    private var isInstalled: Bool { appState.hasPlugin(id: entry.id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: entry.featured ? "star.fill" : "puzzlepiece.extension")
+                    .foregroundStyle(entry.featured ? .orange : Color.accentColor)
+                Text(entry.manifest.name)
+                    .font(.headline)
+                Text(entry.manifest.version)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if isInstalled {
+                    Label("已安装", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                } else {
+                    Button("安装") { install() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+            }
+            if let category = entry.category, !category.isEmpty {
+                Text(category)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Text(entry.manifest.pluginDescription)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                ForEach(entry.manifest.effectiveCapabilities) { capability in
+                    Text(capability.title)
+                        .font(.caption2)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func install() {
+        let installed = appState.installPluginFromIndex(entry)
+        appState.pluginInstallMessage = "已安装在线插件「\(installed.manifest.name)」"
     }
 }
 
@@ -312,6 +450,63 @@ private struct PluginPasteImportView: View {
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// 会话级插件作用域：为当前会话单独开关已安装插件，不影响其他会话。
+/// 由 ChatView 的工具栏菜单弹出。internal 可见，供 ChatView.swift 使用。
+struct SessionPluginScopeView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    let sessionID: UUID
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("这里的开关只影响当前会话。关闭后，该插件贡献的工具、快捷指令与提示词片段将不再注入本会话的对话；其他会话不受影响。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    if appState.installedPlugins.isEmpty {
+                        Text("尚未安装插件")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(appState.installedPlugins) { plugin in
+                            HStack(spacing: 10) {
+                                Image(systemName: "puzzlepiece.extension.fill")
+                                    .foregroundStyle(plugin.isEnabled ? Color.accentColor : .secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(plugin.manifest.name)
+                                        .font(.body)
+                                    Text(plugin.isEnabled ? "全局已启用" : "全局已停用")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { appState.isPlugin(plugin.manifest.id, enabledIn: sessionID) },
+                                    set: { appState.setPlugin(plugin.manifest.id, enabledIn: sessionID, enabled: $0) }
+                                ))
+                                .labelsHidden()
+                                .disabled(!plugin.isEnabled)
+                            }
+                        }
+                    }
+                } header: { Text("本会话插件 \(appState.installedPlugins.count)") } footer: {
+                    Text("全局停用的插件在所有会话都不可用，此处无法单独开启。")
+                }
+            }
+            .navigationTitle("本会话插件")
+            .navigationBarTitleDisplayMode(.inline)
+            .ishToolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
         }
     }
 }

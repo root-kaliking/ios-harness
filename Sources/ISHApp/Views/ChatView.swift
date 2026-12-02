@@ -29,8 +29,11 @@ struct ChatView: View {
     // 语音输入
     @StateObject private var speechInput = SpeechInputService()
 
-    /// 用户工具 + 已启用插件贡献的工具（合并时已过滤 isEnabled），交给模型做 function calling。
-    private var tools: [ToolDefinition] { appState.effectiveTools }
+    // 本会话插件作用域
+    @State private var showSessionPlugins = false
+
+    /// 用户工具 + 本会话生效插件贡献的工具（已过滤全局与会话级开关），交给模型做 function calling。
+    private var tools: [ToolDefinition] { appState.effectiveTools(in: sessionID) }
 
     private var canSend: Bool {
         !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty
@@ -83,6 +86,12 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
+                        showSessionPlugins = true
+                    } label: {
+                        Label("本会话插件", systemImage: "puzzlepiece.extension")
+                    }
+                    Divider()
+                    Button {
                         viewModel.regenerate(tools: tools)
                     } label: {
                         Label("重新生成", systemImage: "arrow.clockwise")
@@ -119,6 +128,10 @@ struct ChatView: View {
                 appState.pendingDraft = nil
                 isInputFocused = true
             }
+        }
+        .sheet(isPresented: $showSessionPlugins) {
+            SessionPluginScopeView(sessionID: sessionID)
+                .environmentObject(appState)
         }
     }
 
@@ -329,10 +342,10 @@ struct ChatView: View {
                 pendingImageStrip
             }
 
-            if !appState.effectiveCommands.isEmpty {
+            if !appState.effectiveCommands(in: sessionID).isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(appState.effectiveCommands) { template in
+                        ForEach(appState.effectiveCommands(in: sessionID)) { template in
                             Button {
                                 applyTemplate(template)
                             } label: {
