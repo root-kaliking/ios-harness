@@ -40,7 +40,24 @@ struct SharedPayload: Identifiable, Codable, Sendable {
     var isEmpty: Bool { composedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
+/// 待确认安装的插件请求：来自 ish://plugin 的远程 URL 或内嵌 JSON。
+/// 只依赖 Foundation，供主 App 处理；扩展 target 不解析该路由。
+struct PluginInstallRequest: Identifiable {
+    let id: UUID
+    var manifestURL: String?
+    var embeddedBase64: String?
+    var sourceLabel: String
+
+    init(id: UUID = UUID(), manifestURL: String? = nil, embeddedBase64: String? = nil, sourceLabel: String = "链接") {
+        self.id = id
+        self.manifestURL = manifestURL
+        self.embeddedBase64 = embeddedBase64
+        self.sourceLabel = sourceLabel
+    }
+}
+
 /// URL Scheme 解析：ish://new、ish://chat?id=xxx、ish://share?text=...&url=...
+/// ish://plugin?url=<清单URL> 或 ish://plugin?data=<base64 JSON>
 enum DeepLinkService {
     static let scheme = "ish"
 
@@ -48,6 +65,7 @@ enum DeepLinkService {
         case new
         case chat(id: UUID)
         case share(SharedPayload)
+        case pluginInstall(PluginInstallRequest)
         case unknown
     }
 
@@ -69,6 +87,15 @@ enum DeepLinkService {
             let sourceApp = queryValue(named: "app", in: url)
             let payload = SharedPayload(text: text, sourceURL: sourceURL, sourceApp: sourceApp)
             return payload.isEmpty ? .unknown : .share(payload)
+        case "plugin":
+            // ish://plugin?url=<https://.../manifest.json> 或 ish://plugin?data=<base64 JSON>
+            if let remote = queryValue(named: "url", in: url), !remote.isEmpty {
+                return .pluginInstall(PluginInstallRequest(manifestURL: remote, sourceLabel: "链接"))
+            }
+            if let data = queryValue(named: "data", in: url), !data.isEmpty {
+                return .pluginInstall(PluginInstallRequest(embeddedBase64: data, sourceLabel: "链接数据"))
+            }
+            return .unknown
         default:
             return .unknown
         }

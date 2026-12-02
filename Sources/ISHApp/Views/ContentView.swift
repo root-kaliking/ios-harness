@@ -74,6 +74,27 @@ struct ContentView: View {
         } message: {
             Text(appState.incomingShare?.composedText ?? "")
         }
+        // 插件安装确认（URL Scheme ish://plugin）。
+        .alert("安装插件", isPresented: Binding(
+            get: { appState.pendingPluginInstall != nil },
+            set: { if !$0 { appState.dismissPluginInstall() } }
+        )) {
+            Button("取消", role: .cancel) { appState.dismissPluginInstall() }
+            Button("安装") {
+                Task { await appState.confirmPluginInstall() }
+            }
+        } message: {
+            Text("是否从\(appState.pendingPluginInstall?.sourceLabel ?? "链接")安装插件？安装前会校验清单，插件为纯声明式配置。")
+        }
+        // 插件安装结果提示。
+        .alert("插件", isPresented: Binding(
+            get: { appState.pluginInstallMessage != nil },
+            set: { if !$0 { appState.pluginInstallMessage = nil } }
+        )) {
+            Button("好", role: .cancel) { appState.pluginInstallMessage = nil }
+        } message: {
+            Text(appState.pluginInstallMessage ?? "")
+        }
     }
 }
 

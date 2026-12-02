@@ -1,0 +1,43 @@
+{
+  "id": "com.kaliking.ish.example.textkit",
+  "name": "文本工具箱（示例）",
+  "version": "1.0",
+  "author": "ISH Contributors",
+  "pluginDescription": "示例插件：演示如何用一个 JSON 清单同时贡献本地工具、远程工具与快捷指令。可导入后修改字段，做成你自己的插件。请仅导入信任来源的清单。",
+  "capabilities": ["local_tool", "command"],
+  "tools": [
+    {
+      "id": "A1B2C3D4-0001-4000-8000-000000000001",
+      "name": "word_count",
+      "toolDescription": "统计给定文本的字符数与行数。参数 text 为待统计文本。",
+      "source": "local",
+      "parametersSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"待统计文本\"}},\"required\":[\"text\"]}",
+      "isEnabled": true,
+      "remoteEndpoint": "",
+      "remoteMethod": "post",
+      "remoteHeaders": {},
+      "remoteTimeout": 30
+    },
+    {
+      "id": "A1B2C3D4-0002-4000-8000-000000000002",
+      "name": "json_format",
+      "toolDescription": "格式化 JSON 字符串为易读形式。参数 json 为 JSON 文本。",
+      "source": "local",
+      "parametersSchema": "{\"type\":\"object\",\"properties\":{\"json\":{\"type\":\"string\",\"description\":\"JSON 文本\"}},\"required\":[\"json\"]}",
+      "isEnabled": true,
+      "remoteEndpoint": "",
+      "remoteMethod": "post",
+      "remoteHeaders": {},
+      "remoteTimeout": 30
+    }
+  ],
+  "commands": [
+    {
+      "id": "A1B2C3D4-0003-4000-8000-000000000003",
+      "title": "简洁总结",
+      "content": "请用三句话总结以下内容：\n",
+      "isBuiltIn": false
+    }
+  ],
+  "promptSnippet": null
+}

@@ -10,8 +10,41 @@ import SwiftUI
 struct ToolEditorView: View {
     @EnvironmentObject private var appState: AppState
     @State private var editing: ToolDefinition?
+    @State private var segment: Segment = .plugins
+
+    private enum Segment: String, CaseIterable, Identifiable {
+        case plugins = "插件"
+        case tools = "工具"
+        var id: String { rawValue }
+    }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("分类", selection: $segment) {
+                ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+
+            if segment == .plugins {
+                PluginListView()
+            } else {
+                toolList
+            }
+        }
+        .navigationTitle("工具与插件")
+        .sheet(item: $editing) { tool in
+            NavigationStack {
+                ToolDraftView(draft: tool) { saved in
+                    appState.upsertTool(saved)
+                    editing = nil
+                }
+            }
+        }
+    }
+
+    private var toolList: some View {
         List {
             Section {
                 ForEach(appState.tools.indices, id: \.self) { index in
@@ -54,15 +87,6 @@ struct ToolEditorView: View {
                     editing = ToolDefinition()
                 } label: {
                     Label("新增工具", systemImage: "plus.circle")
-                }
-            }
-        }
-        .navigationTitle("工具")
-        .sheet(item: $editing) { tool in
-            NavigationStack {
-                ToolDraftView(draft: tool) { saved in
-                    appState.upsertTool(saved)
-                    editing = nil
                 }
             }
         }

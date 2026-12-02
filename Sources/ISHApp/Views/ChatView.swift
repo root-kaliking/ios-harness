@@ -29,8 +29,8 @@ struct ChatView: View {
     // 语音输入
     @StateObject private var speechInput = SpeechInputService()
 
-    /// 只把已启用的工具交给模型，避免把关闭的工具暴露给 function calling。
-    private var tools: [ToolDefinition] { appState.tools.filter { $0.isEnabled } }
+    /// 用户工具 + 已启用插件贡献的工具（合并时已过滤 isEnabled），交给模型做 function calling。
+    private var tools: [ToolDefinition] { appState.effectiveTools }
 
     private var canSend: Bool {
         !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty
@@ -329,10 +329,10 @@ struct ChatView: View {
                 pendingImageStrip
             }
 
-            if !appState.promptTemplates.isEmpty {
+            if !appState.effectiveCommands.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(appState.promptTemplates) { template in
+                        ForEach(appState.effectiveCommands) { template in
                             Button {
                                 applyTemplate(template)
                             } label: {

@@ -39,6 +39,26 @@ final class AppState: ObservableObject {
     @Published var selectedPresetID: UUID?
     @Published var loadError: String?
 
+    /// 已安装插件（UserDefaults JSON 持久化）。贡献在读取时动态合并，不物化进 tools。
+    @Published var installedPlugins: [InstalledPlugin] {
+        didSet { Self.saveJSON(installedPlugins, key: Self.pluginsKey) }
+    }
+
+    /// 插件合并后的实际工具集（对话页与工具页统一读这个）。
+    var effectiveTools: [ToolDefinition] {
+        PluginService.mergeTools(userTools: tools, plugins: installedPlugins)
+    }
+
+    /// 插件合并后的快捷指令集。
+    var effectiveCommands: [PromptTemplate] {
+        PluginService.mergeCommands(userTemplates: promptTemplates, plugins: installedPlugins)
+    }
+
+    /// 插件合并后的系统提示词。
+    var effectiveSystemPrompt: String {
+        PluginService.composeSystemPrompt(base: systemPrompt, plugins: installedPlugins)
+    }
+
     /// 上下文裁剪策略（UserDefaults 持久化）。
     @Published var contextPolicy: ContextPolicy {
         didSet { UserDefaults.standard.set(contextPolicy.rawValue, forKey: Self.contextPolicyKey) }
@@ -72,6 +92,10 @@ final class AppState: ObservableObject {
     @Published var navigateToSessionID: UUID?
     /// 待用户确认的分享内容（新建会话草稿）。
     @Published var incomingShare: SharedPayload?
+    /// 待用户确认安装的插件（URL Scheme 触发）。
+    @Published var pendingPluginInstall: PluginInstallRequest?
+    /// 插件安装结果提示（成功/失败文案），UI 层弹出后清空。
+    @Published var pluginInstallMessage: String?
 
     /// iCloud 同步开关（本地优先，默认关）；不可用时强制关。
     @Published var iCloudSyncEnabled: Bool {
@@ -89,6 +113,7 @@ final class AppState: ObservableObject {
     private static let priceRulesKey = "ish.price.rules"
     private static let autoUpdatePricesKey = "ish.price.autoUpdate"
     private static let iCloudSyncKey = "ish.icloud.enabled"
+    private static let pluginsKey = "ish.plugins.installed"
 
     init(store: SessionStoring? = nil) {
         self.store = store ?? StoreFactory.makeStore()
@@ -99,6 +124,7 @@ final class AppState: ObservableObject {
         self.usageLedger = Self.loadJSON(UsageLedger.self, key: Self.ledgerKey) ?? .zero
         self.priceRules = Self.loadJSON([PriceRule].self, key: Self.priceRulesKey) ?? []
         self.autoUpdatePrices = UserDefaults.standard.object(forKey: Self.autoUpdatePricesKey) as? Bool ?? true
+        self.installedPlugins = Self.loadJSON([InstalledPlugin].self, key: Self.pluginsKey) ?? []
         let savedCloud = UserDefaults.standard.object(forKey: Self.iCloudSyncKey) as? Bool ?? false
         // iCloud 不可用时（未登录 / TrollStore 无签名）强制关闭，避免误导用户。
         self.iCloudSyncEnabled = iCloudSyncService.isAvailable ? savedCloud : false
@@ -220,6 +246,91 @@ final class AppState: ObservableObject {
         try? store.upsertTools(tools)
     }
 
+    // MARK: - 插件
+
+    /// 安装或升级插件：按 manifest.id 去重，已存在则替换清单并保留启用状态。
+    /// 内置插件来源不可被导入覆盖来源标记。
+    @discardableResult
+    func installPlugin(_ manifest: PluginManifest, source: PluginSource) -> InstalledPlugin {
+        if let index = installedPlugins.firstIndex(where: { $0.manifest.id == manifest.id }) {
+            let wasEnabled = installedPlugins[index].isEnabled
+            let originalSource = installedPlugins[index].source
+            let updated = InstalledPlugin(
+                id: installedPlugins[index].id,
+                manifest: manifest,
+                isEnabled: wasEnabled,
+                installedAt: Date(),
+                source: originalSource == .bundled ? .bundled : source
+            )
+            installedPlugins[index] = updated
+            LogService.shared.info("插件已升级：\(manifest.name) \(manifest.version)", subsystem: "Plugin")
+            return updated
+        }
+        let installed = InstalledPlugin(manifest: manifest, isEnabled: true, source: source)
+        installedPlugins.append(installed)
+        LogService.shared.info("插件已安装：\(manifest.name) \(manifest.version)", subsystem: "Plugin")
+        return installed
+    }
+
+    /// 卸载插件：内置插件不允许卸载（UI 层也禁用此操作）。
+    func removePlugin(id: UUID) {
+        guard let plugin = installedPlugins.first(where: { $0.id == id }), plugin.source != .bundled else { return }
+        installedPlugins.removeAll { $0.id == id }
+        LogService.shared.info("插件已卸载：\(plugin.manifest.name)", subsystem: "Plugin")
+    }
+
+    /// 切换插件启用状态。
+    func setPluginEnabled(id: UUID, enabled: Bool) {
+        guard let index = installedPlugins.firstIndex(where: { $0.id == id }) else { return }
+        installedPlugins[index].isEnabled = enabled
+    }
+
+    /// 是否已存在同 id 插件（URL 安装前判重）。
+    func hasPlugin(id: String) -> Bool {
+        installedPlugins.contains { $0.manifest.id == id }
+    }
+
+    /// 从已确认的插件安装请求拉取并校验清单，然后安装。结果写入 pluginInstallMessage。
+    func confirmPluginInstall() async {
+        guard let request = pendingPluginInstall else { return }
+        pendingPluginInstall = nil
+        do {
+            let manifest: PluginManifest
+            if let base64 = request.embeddedBase64,
+               let data = Data(base64Encoded: base64) ?? base64.data(using: .utf8) {
+                manifest = try PluginService.parse(data)
+            } else if let urlString = request.manifestURL,
+                      let url = URL(string: urlString),
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                var urlRequest = URLRequest(url: url)
+                urlRequest.timeoutInterval = 20
+                let (data, response) = try await URLSession.shared.data(for: urlRequest)
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    throw PluginError.invalidJSON("远程返回 HTTP \(http.statusCode)")
+                }
+                manifest = try PluginService.parse(data)
+            } else {
+                throw PluginError.invalidJSON("未提供有效的清单地址或数据")
+            }
+            let installed = installPlugin(manifest, source: .url)
+            pluginInstallMessage = "已安装插件「\(installed.manifest.name)」（\(installed.manifest.version)）"
+        } catch {
+            LogService.shared.error("插件安装失败: \(error.localizedDescription)", subsystem: "Plugin")
+            pluginInstallMessage = "插件安装失败：\(error.localizedDescription)"
+        }
+    }
+
+    /// 从本地 JSON 文本/文件数据安装插件（导入页调用）。
+    func installPluginFromData(_ data: Data, source: PluginSource = .imported) throws -> InstalledPlugin {
+        let manifest = try PluginService.parse(data)
+        return installPlugin(manifest, source: source)
+    }
+
+    /// 取消插件安装请求。
+    func dismissPluginInstall() {
+        pendingPluginInstall = nil
+    }
+
     // MARK: - 加载与种子数据
 
     private func load() {
@@ -238,10 +349,28 @@ final class AppState: ObservableObject {
                 persistAll()
                 UserDefaults.standard.set(true, forKey: Self.seededKey)
             }
+
+            // 内置插件随版本补齐：按 id 去重，只添加缺失项，不覆盖用户已有的禁用状态。
+            seedBuiltInPlugins()
         } catch {
             LogService.shared.error("数据加载失败: \(error.localizedDescription)", subsystem: "AppState")
             loadError = error.localizedDescription
         }
+    }
+
+    /// 补齐随 App 附带的内置插件。老用户升级也能拿到，且保留其已有的启用/禁用状态。
+    private func seedBuiltInPlugins() {
+        var changed = false
+        for manifest in PluginService.builtInManifests {
+            guard !installedPlugins.contains(where: { $0.manifest.id == manifest.id }) else { continue }
+            installedPlugins.append(InstalledPlugin(
+                manifest: manifest,
+                isEnabled: true,
+                source: .bundled
+            ))
+            changed = true
+        }
+        if changed { Self.saveJSON(installedPlugins, key: Self.pluginsKey) }
     }
 
     private func seedIfNeeded() {
@@ -361,6 +490,9 @@ final class AppState: ObservableObject {
         case .share(let payload):
             incomingShare = payload
             LogService.shared.info("URL Scheme: 收到分享内容", subsystem: "DeepLink")
+        case .pluginInstall(let request):
+            pendingPluginInstall = request
+            LogService.shared.info("URL Scheme: 收到插件安装请求", subsystem: "DeepLink")
         case .unknown:
             LogService.shared.warning("URL Scheme: 无法识别 \(url.absoluteString)", subsystem: "DeepLink")
         }

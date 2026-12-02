@@ -58,25 +58,56 @@ enum ToolExecutor {
         return ToolResult(callID: call.id, name: call.name, content: result, isError: isError)
     }
 
-    // MARK: - 本地工具
+    // MARK: - 本地工具注册表
 
-    /// 内置本地工具。全部为只读、无副作用实现，避免任何高危操作。
-    private static func executeLocal(_ call: ToolCall) throws -> String {
-        let args = parseArguments(call.arguments)
-        switch call.name {
-        case "get_current_time":
+    /// 本地工具处理函数：接收解析后的参数字典，返回可读结果。
+    /// 全部为只读、无副作用实现，避免任何高危操作。插件通过工具名引用注册表里的实现。
+    typealias LocalToolHandler = ([String: Any]) throws -> String
+
+    /// 内置本地工具注册表。新增本地能力只需在此登记 name → handler，
+    /// 插件清单里的 local 工具 name 须与某个 key 完全对应才能执行。
+    private static let localHandlers: [String: LocalToolHandler] = [
+        "get_current_time": { args in
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             let zone = args["timezone"] as? String ?? "UTC"
             return "当前时间（\(zone)）：\(formatter.string(from: Date()))"
-
-        case "echo":
+        },
+        "echo": { args in
             // 用于联通性自测：原样返回 text 字段。
             return args["text"] as? String ?? ""
+        },
+        "word_count": { args in
+            // 统计文本字数（去首尾空白后按 Unicode 标量计）。供内置示例插件使用。
+            let text = args["text"] as? String ?? ""
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "字符数：\(trimmed.count)\n行数：\(text.split(separator: "\n").count)"
+        },
+        "json_format": { args in
+            // 格式化 JSON：把传入的 json 字符串美化输出，便于阅读。
+            guard let raw = args["json"] as? String,
+                  let data = raw.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data),
+                  let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+                  let text = String(data: pretty, encoding: .utf8) else {
+                return "无法解析输入的 json 字符串。"
+            }
+            return String(text.prefix(16_000))
+        }
+    ]
 
-        default:
+    /// 查询某个本地工具名是否有对应实现（插件安装校验用）。
+    static func hasLocalHandler(_ name: String) -> Bool {
+        localHandlers[name] != nil
+    }
+
+    /// 从注册表执行本地工具。
+    private static func executeLocal(_ call: ToolCall) throws -> String {
+        let args = parseArguments(call.arguments)
+        guard let handler = localHandlers[call.name] else {
             throw ToolExecutionError.unsupportedLocalTool(call.name)
         }
+        return try handler(args)
     }
 
     // MARK: - 远程调度

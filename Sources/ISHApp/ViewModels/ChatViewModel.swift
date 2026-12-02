@@ -260,7 +260,7 @@ final class ChatViewModel: ObservableObject {
                     let stream = self.service.stream(
                         preset: preset,
                         messages: requestMessages,
-                        systemPrompt: self.appState.systemPrompt,
+                        systemPrompt: self.appState.effectiveSystemPrompt,
                         apiKey: apiKey,
                         tools: tools
                     )
