@@ -26,6 +26,9 @@ struct ChatView: View {
     @State private var searchText = ""
     @State private var highlightedMessageID: UUID?
 
+    // 语音输入
+    @StateObject private var speechInput = SpeechInputService()
+
     /// 只把已启用的工具交给模型，避免把关闭的工具暴露给 function calling。
     private var tools: [ToolDefinition] { appState.tools.filter { $0.isEnabled } }
 
@@ -107,6 +110,14 @@ struct ChatView: View {
         .overlay(alignment: .top) {
             if showSearch {
                 searchPanel
+            }
+        }
+        .onAppear {
+            // 外部分享新建会话后，草稿填入输入框。
+            if let draft = appState.pendingDraft {
+                inputText = draft
+                appState.pendingDraft = nil
+                isInputFocused = true
             }
         }
     }
@@ -299,6 +310,21 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            if speechInput.isRecording {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text(speechInput.transcript.isEmpty ? "正在聆听…" : speechInput.transcript)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.red.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
             if !pendingImages.isEmpty {
                 pendingImageStrip
             }
@@ -334,6 +360,19 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("从剪贴板粘贴图片")
                 .foregroundStyle(Color.accentColor)
+
+                // 语音输入：点击开始/停止，识别文本自动填入输入框。
+                Button {
+                    toggleSpeechInput()
+                } label: {
+                    Image(systemName: speechInput.isRecording ? "mic.fill" : "mic")
+                        .font(.title3)
+                        .frame(width: 36, height: 36)
+                        .foregroundStyle(speechInput.isRecording ? Color.red : Color.accentColor)
+                        .symbolRenderingMode(.palette)
+                }
+                .accessibilityLabel(speechInput.isRecording ? "停止语音输入" : "语音输入")
+                .disabled(viewModel.isGenerating)
 
                 TextField("输入消息…", text: $inputText, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -414,6 +453,19 @@ struct ChatView: View {
         isInputFocused = false
     }
 
+    /// 切换语音识别：开始/停止，结束时把转写结果追加到输入框。
+    private func toggleSpeechInput() {
+        if speechInput.isRecording {
+            speechInput.stopRecording()
+            let text = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                inputText = inputText.isEmpty ? text : inputText + " " + text
+            }
+        } else {
+            Task { await speechInput.startRecording() }
+        }
+    }
+
     private func applyTemplate(_ template: PromptTemplate) {
         inputText = template.content
         isInputFocused = true
@@ -441,6 +493,7 @@ private struct MessageBubble: View {
     let branch: BranchContext?
     let onSwitchBranch: ((Int) -> Void)?
     var highlighted: Bool = false
+    @ObservedObject private var synth = SpeechSynthesisService.shared
 
     var body: some View {
         HStack(alignment: .top) {
@@ -468,6 +521,21 @@ private struct MessageBubble: View {
                 HStack(spacing: 8) {
                     if let branch, branch.count > 1 {
                         branchSwitcher(branch)
+                    }
+                    // AI 回复朗读：仅对已生成完、有正文的 assistant 消息显示。
+                    if message.role == .assistant && !isStreaming && !message.content.isEmpty {
+                        Button {
+                            if synth.isSpeaking {
+                                synth.stop()
+                            } else {
+                                synth.speak(message.content)
+                            }
+                        } label: {
+                            Image(systemName: synth.isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(synth.isSpeaking ? "停止朗读" : "朗读回复")
                     }
                     Text(message.createdAt, style: .time)
                         .font(.caption2)

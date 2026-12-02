@@ -94,6 +94,18 @@ struct SettingsView: View {
                         .foregroundStyle(.primary)
                 }
                 Button {
+                    exportMarkdown()
+                } label: {
+                    Label("导出会话 Markdown", systemImage: "doc.text")
+                        .foregroundStyle(.primary)
+                }
+                Button {
+                    exportPDF()
+                } label: {
+                    Label("导出会话 PDF", systemImage: "doc.richtext")
+                        .foregroundStyle(.primary)
+                }
+                Button {
                     showImport = true
                 } label: {
                     Label("导入会话 JSON", systemImage: "square.and.arrow.down")
@@ -105,7 +117,26 @@ struct SettingsView: View {
                     Label("清除全部会话", systemImage: "trash")
                 }
             } header: { Text("数据") } footer: {
-                Text("导出文件含会话与消息，不含 API 密钥。导入将追加到现有会话。")
+                Text("JSON 用于再导入；Markdown / PDF 便于阅读分享。均不含 API 密钥。导入将追加到现有会话。")
+            }
+
+            Section {
+                Toggle("iCloud 同步", isOn: Binding(
+                    get: { appState.iCloudSyncEnabled },
+                    set: { appState.setiCloudSync($0) }
+                ))
+                .disabled(!iCloudSyncService.isAvailable)
+                Button {
+                    appState.uploadToiCloud()
+                } label: {
+                    Label("立即上传到 iCloud", systemImage: "icloud.and.arrow.up")
+                        .foregroundStyle(.primary)
+                }
+                .disabled(!appState.iCloudSyncEnabled || !iCloudSyncService.isAvailable)
+            } header: { Text("跨设备") } footer: {
+                Text(iCloudSyncService.isAvailable
+                     ? "本地数据始终优先；仅当云端副本更新更晚时才覆盖。图片仅存本地，不跨设备同步。"
+                     : "当前未登录 iCloud 或环境不支持（如 TrollStore 无签名安装），同步不可用。")
             }
 
             Section {
@@ -215,6 +246,34 @@ struct SettingsView: View {
             let data = try SessionTransferService.exportData(sessions: appState.sessions)
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("ISH-sessions-\(ISO8601DateFormatter().string(from: Date())).json")
+            try data.write(to: url, options: .atomic)
+            exportURL = url
+            showExport = true
+        } catch {
+            importMessage = "导出失败：\(error.localizedDescription)"
+            showImportResult = true
+        }
+    }
+
+    private func exportMarkdown() {
+        let text = SessionExportService.markdown(sessions: appState.sessions)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ISH-sessions-\(ISO8601DateFormatter().string(from: Date())).md")
+        do {
+            try Data(text.utf8).write(to: url, options: .atomic)
+            exportURL = url
+            showExport = true
+        } catch {
+            importMessage = "导出失败：\(error.localizedDescription)"
+            showImportResult = true
+        }
+    }
+
+    private func exportPDF() {
+        do {
+            let data = try SessionExportService.pdf(sessions: appState.sessions)
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ISH-sessions-\(ISO8601DateFormatter().string(from: Date())).pdf")
             try data.write(to: url, options: .atomic)
             exportURL = url
             showExport = true

@@ -7,6 +7,7 @@
 #  不使用 Apple 开发者证书 / 描述文件。产物为无签名（ldid 伪签名）裸包。
 #  仓库保持纯 SwiftPM（Package.swift + Sources），不入库任何 xcodeproj / project.yml，
 #  打包用的工程配置在 CI 临时目录生成，不入库。
+#  包含三个 target：主 App、Share Extension、Widget Extension（含锁定屏小组件）。
 
 name: Build ISH IPA (TrollStore)
 
@@ -28,15 +29,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 使用镜像默认 Xcode，不硬编码版本（不同镜像预装版本不同）。
       - name: Show toolchain versions
         run: |
           xcodebuild -version
           swift --version
-
-      # 注意：不用 `swift build` 做编译验证。App 依赖 UIKit（iOS-only），
-      # SwiftPM 在 macOS 主机上按 macOS 平台编译会失败；真正的编译验证由下方
-      # xcodebuild archive（iOS SDK，generic/platform=iOS）完成。
 
       # 安装打包工具：xcodegen 临时生成工程，ldid 做伪签名（无需 Apple 证书）
       - name: Install packaging tools
@@ -44,7 +40,8 @@ jobs:
           brew install xcodegen ldid
 
       # 临时工程配置：在 runner 临时目录生成，不写入仓库。
-      # CODE_SIGNING_ALLOWED=NO 保证产出裸包，TrollStore 才能安装。
+      # 三个 target 共享 App Group entitlement（Config/App.entitlements 入库）。
+      # 分享扩展与 Widget 复用纯 Foundation 的 DeepLinkService.swift，避免引入整个模型层。
       - name: Generate temporary unsigned project spec
         run: |
           set -euo pipefail
@@ -65,46 +62,66 @@ jobs:
                 CODE_SIGN_IDENTITY: ""
                 CODE_SIGNING_REQUIRED: NO
                 PROVISIONING_PROFILE_SPECIFIER: ""
-                PRODUCT_BUNDLE_IDENTIFIER: com.kaliking.ish
+                SWIFT_VERSION: "5.0"
+                IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+                TARGETED_DEVICE_FAMILY: "1,2"
+                SUPPORTED_PLATFORMS: iphoneos
           targets:
             ISH:
               type: application
               platform: iOS
               sources:
-                # xcodegen 按 spec 文件所在目录(RUNNER_TEMP)解析相对路径，
-                # 故用占位符，生成后替换为 GITHUB_WORKSPACE 绝对路径。
                 - path: __WORKSPACE__/Sources/ISHApp
               dependencies:
                 - package: MarkdownUI
+                - target: ShareExtension
+                - target: WidgetExtension
               settings:
                 groups: [Unsigned]
                 base:
-                  # 代码按 Swift 5.9 编写；Swift 6 语言模式下 SwiftUI 的
-                  # Section/toolbar 等重载会产生歧义，故固定为 Swift 5。
-                  SWIFT_VERSION: "5.0"
-                  # 让 Xcode 自动生成 Info.plist，并用 INFOPLIST_KEY_* 注入键值。
-                  # 之前的 INFOPLIST 内联字典未生成实体 plist，archive 时找不到文件。
-                  GENERATE_INFOPLIST_FILE: YES
-                  INFOPLIST_KEY_CFBundleDisplayName: ISH
-                  INFOPLIST_KEY_UIApplicationSceneManifest_UIApplicationSupportsMultipleScenes: NO
-                  TARGETED_DEVICE_FAMILY: "1,2"
-                  SUPPORTED_PLATFORMS: iphoneos
-                  IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+                  PRODUCT_BUNDLE_IDENTIFIER: com.kaliking.ish
+                  CODE_SIGN_ENTITLEMENTS: __WORKSPACE__/Config/App.entitlements
+                  # 自定义 Info.plist：含 URL Scheme(ish://)、麦克风/语音识别权限、Scene 配置
+                  INFOPLIST_FILE: __WORKSPACE__/Config/App-Info.plist
+                  GENERATE_INFOPLIST_FILE: NO
+            ShareExtension:
+              type: app-extension
+              platform: iOS
+              sources:
+                - path: __WORKSPACE__/ShareExtension
+                - path: __WORKSPACE__/Sources/ISHApp/Services/DeepLinkService.swift
+              settings:
+                groups: [Unsigned]
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.kaliking.ish.share
+                  CODE_SIGN_ENTITLEMENTS: __WORKSPACE__/Config/App.entitlements
+                  INFOPLIST_FILE: __WORKSPACE__/Config/ShareExtension-Info.plist
+                  GENERATE_INFOPLIST_FILE: NO
+            WidgetExtension:
+              type: app-extension
+              platform: iOS
+              sources:
+                - path: __WORKSPACE__/WidgetExtension
+                - path: __WORKSPACE__/Sources/ISHApp/Services/DeepLinkService.swift
+              settings:
+                groups: [Unsigned]
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.kaliking.ish.widget
+                  CODE_SIGN_ENTITLEMENTS: __WORKSPACE__/Config/App.entitlements
+                  INFOPLIST_FILE: __WORKSPACE__/Config/WidgetExtension-Info.plist
+                  GENERATE_INFOPLIST_FILE: NO
           YAML
           # macOS sed 需要 -i '' 参数；把所有占位符替换为工作区绝对路径
           sed -i '' "s|__WORKSPACE__|$GITHUB_WORKSPACE|g" "$RUNNER_TEMP/project.yml"
-          echo "Generated $RUNNER_TEMP/project.yml (sources -> $GITHUB_WORKSPACE/Sources/ISHApp)"
+          echo "Generated $RUNNER_TEMP/project.yml"
+          grep -n "PRODUCT_BUNDLE_IDENTIFIER\|INFOPLIST_FILE" "$RUNNER_TEMP/project.yml"
 
       - name: Generate project and build unsigned .app
         run: |
           set -euo pipefail
-          # xcodegen --project 要的是「目录」，不是 .xcodeproj 路径。
-          # 传 RUNNER_TEMP 目录，xcodegen 会在其中按 spec 的 name 生成 ISH.xcodeproj。
           xcodegen generate --spec "$RUNNER_TEMP/project.yml" --project "$RUNNER_TEMP"
           test -d "$RUNNER_TEMP/ISH.xcodeproj" || { echo "xcodeproj not generated"; exit 1; }
-          # Xcode 16 在 WMO(-Owholemodule)/-O 下对 SwiftUI 的
-          # Section(字符串)/toolbar{} 重载会误报歧义；这里显式关闭 WMO、
-          # 把优化级别降为 -Onone，类型检查即可正常通过。命令行参数优先级最高。
+          # 关闭 WMO、降优化级别，规避 Xcode 对 SwiftUI 重载的误报歧义。
           xcodebuild archive \
             -project "$RUNNER_TEMP/ISH.xcodeproj" \
             -scheme "$SCHEME" \
@@ -117,20 +134,28 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO
 
-      # 打包 IPA：移除 _CodeSignature，用 ldid 对主二进制伪签名。
-      # TrollStore 接受无签名或 ldid 伪签名的 IPA，会保留 entitlements。
+      # 打包 IPA：移除签名产物，用 ldid 对主二进制与两个扩展伪签名并保留 App Group entitlement。
       - name: Package IPA for TrollStore
         run: |
           set -euo pipefail
           APP="$RUNNER_TEMP/ISH.xcarchive/Products/Applications/ISH.app"
           test -d "$APP" || { echo "app not found at $APP"; exit 1; }
 
-          # 移除 Xcode 可能生成的签名产物，保证是裸包
           rm -rf "$APP/_CodeSignature"
           rm -f "$APP/embedded.mobileprovision"
 
-          # ldid 伪签名主可执行文件（无需 Apple 证书）
-          ldid -S "$APP/ISH"
+          ENT="$GITHUB_WORKSPACE/Config/App.entitlements"
+          # 主二进制
+          ldid -S"$ENT" "$APP/ISH"
+          # 扩展二进制（archive 会自动嵌入 PlugIns/）
+          for appex in "$APP"/PlugIns/*.appex; do
+            [ -d "$appex" ] || continue
+            bin="$appex/$(basename "$appex" .appex)"
+            if [ -f "$bin" ]; then
+              echo "signing extension: $bin"
+              ldid -S"$ENT" "$bin"
+            fi
+          done
 
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$APP" "$RUNNER_TEMP/Payload/ISH.app"
@@ -138,6 +163,7 @@ jobs:
           zip -qry ISH.ipa Payload
 
           echo "IPA_SIZE=$(du -h ISH.ipa | cut -f1)"
+          unzip -l ISH.ipa | grep -E "PlugIns|\.appex" || true
           ls -lh ISH.ipa
 
       - name: Upload IPA

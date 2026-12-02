@@ -65,6 +65,19 @@ final class AppState: ObservableObject {
     /// 正在拉取目录（UI 展示进度）。
     @Published var isRefreshingPrices = false
 
+    // MARK: - 外部意图（URL Scheme / Share Extension）
+    /// 待填入输入框的草稿文本；ChatView 出现时消费并清空。
+    @Published var pendingDraft: String?
+    /// 需要导航到的会话 id；会话列表监听后跳转。
+    @Published var navigateToSessionID: UUID?
+    /// 待用户确认的分享内容（新建会话草稿）。
+    @Published var incomingShare: SharedPayload?
+
+    /// iCloud 同步开关（本地优先，默认关）；不可用时强制关。
+    @Published var iCloudSyncEnabled: Bool {
+        didSet { UserDefaults.standard.set(iCloudSyncEnabled, forKey: Self.iCloudSyncKey) }
+    }
+
     /// 启动时展示启动视图的秒数；0 表示跳过。
     let launchDuration: Double = 0.8
 
@@ -75,6 +88,7 @@ final class AppState: ObservableObject {
     private static let ledgerKey = "ish.usage.ledger"
     private static let priceRulesKey = "ish.price.rules"
     private static let autoUpdatePricesKey = "ish.price.autoUpdate"
+    private static let iCloudSyncKey = "ish.icloud.enabled"
 
     init(store: SessionStoring? = nil) {
         self.store = store ?? StoreFactory.makeStore()
@@ -85,6 +99,9 @@ final class AppState: ObservableObject {
         self.usageLedger = Self.loadJSON(UsageLedger.self, key: Self.ledgerKey) ?? .zero
         self.priceRules = Self.loadJSON([PriceRule].self, key: Self.priceRulesKey) ?? []
         self.autoUpdatePrices = UserDefaults.standard.object(forKey: Self.autoUpdatePricesKey) as? Bool ?? true
+        let savedCloud = UserDefaults.standard.object(forKey: Self.iCloudSyncKey) as? Bool ?? false
+        // iCloud 不可用时（未登录 / TrollStore 无签名）强制关闭，避免误导用户。
+        self.iCloudSyncEnabled = iCloudSyncService.isAvailable ? savedCloud : false
 
         // 先加载上次缓存的目录，界面立即可用；网络刷新是可选增强。
         if let cached = PriceCatalogService.loadCached() {
@@ -213,6 +230,7 @@ final class AppState: ObservableObject {
             promptTemplates = try store.fetchPromptTemplates()
             systemPrompt = try store.fetchSystemPrompt() ?? "你是一个有帮助的 AI 助手。"
             selectedPresetID = presets.first?.id
+            WidgetBridge.writeSnapshot(sessions: sessions)
 
             // 首次启动写入种子数据
             if !UserDefaults.standard.bool(forKey: Self.seededKey) {
@@ -326,6 +344,78 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: - 外部意图处理
+
+    /// 处理 URL Scheme 路由。主线程调用（onOpenURL）。
+    func handleDeepLink(_ url: URL) {
+        switch DeepLinkService.parse(url) {
+        case .new:
+            _ = createSession()
+            LogService.shared.info("URL Scheme: 新建会话", subsystem: "DeepLink")
+        case .chat(let id):
+            if sessions.contains(where: { $0.id == id }) {
+                navigateToSessionID = id
+            } else {
+                LogService.shared.warning("URL Scheme: 会话 \(id) 不存在", subsystem: "DeepLink")
+            }
+        case .share(let payload):
+            incomingShare = payload
+            LogService.shared.info("URL Scheme: 收到分享内容", subsystem: "DeepLink")
+        case .unknown:
+            LogService.shared.warning("URL Scheme: 无法识别 \(url.absoluteString)", subsystem: "DeepLink")
+        }
+    }
+
+    /// 把分享内容变成新会话草稿，并把文本填入输入框。
+    func acceptShareAsNewSession(_ payload: SharedPayload) {
+        _ = createSession()
+        pendingDraft = payload.composedText
+        incomingShare = nil
+    }
+
+    /// 丢弃分享内容。
+    func dismissShare() {
+        incomingShare = nil
+    }
+
+    /// App 启动/回前台时，拉取 Share Extension 写入的待处理内容。
+    func drainSharedPayloads() {
+        let items = SharedStoreKeys.drainPendingPayloads()
+        guard let first = items.first else { return }
+        // 多条时只处理第一条，其余丢弃并记日志；避免弹窗堆积。
+        if items.count > 1 {
+            LogService.shared.info("忽略 \(items.count - 1) 条重复分享", subsystem: "Share")
+        }
+        incomingShare = first
+    }
+
+    // MARK: - iCloud 同步（本地优先）
+
+    /// 设置页切换同步开关。开启前检查可用性；开启时立即上传一次当前会话。
+    func setiCloudSync(_ enabled: Bool) {
+        guard enabled && !iCloudSyncService.isAvailable else {
+            iCloudSyncEnabled = false
+            return
+        }
+        iCloudSyncEnabled = enabled
+        if enabled { uploadToiCloud() }
+    }
+
+    /// 启动时从 iCloud 合并会话（本地为主，云端更新更晚者覆盖）。
+    func mergeFromiCloudIfNeeded() {
+        guard iCloudSyncEnabled, iCloudSyncService.isAvailable else { return }
+        if let merged = iCloudSyncService.merge(remoteInto: sessions) {
+            sessions = merged
+            try? store.upsertSessions(sessions)
+        }
+    }
+
+    /// 手动/关键节点上传会话到 iCloud。
+    func uploadToiCloud() {
+        guard iCloudSyncEnabled, iCloudSyncService.isAvailable else { return }
+        iCloudSyncService.upload(sessions: sessions)
+    }
+
     // MARK: - UserDefaults JSON 辅助（轻量单值，不入 Store）
 
     private static func loadJSON<T: Decodable>(_ type: T.Type, key: String) -> T? {
@@ -342,6 +432,7 @@ final class AppState: ObservableObject {
 
     private func persistSessions() {
         try? store.upsertSessions(sessions)
+        WidgetBridge.writeSnapshot(sessions: sessions)
     }
 
     private func persistAll() {

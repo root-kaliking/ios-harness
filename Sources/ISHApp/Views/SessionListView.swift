@@ -47,6 +47,25 @@ struct SessionListView: View {
             }
         }
         .searchable(text: $searchText, prompt: "搜索会话")
+        // 编程式跳转：URL Scheme / Widget 点击直达指定会话。
+        .background {
+            NavigationLink(
+                destination: Group {
+                    if let id = appState.navigateToSessionID,
+                       let session = appState.sessions.first(where: { $0.id == id }) {
+                        ChatSessionContainer(session: session, appState: appState)
+                    }
+                },
+                isActive: Binding(
+                    get: { appState.navigateToSessionID != nil },
+                    set: { if !$0 { appState.navigateToSessionID = nil } }
+                )
+            ) {
+                EmptyView()
+            }
+            .hidden()
+            .frame(width: 0, height: 0)
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 batchActionBar

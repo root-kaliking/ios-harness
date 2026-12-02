@@ -20,6 +20,10 @@ struct ISHApp: App {
             LaunchView()
                 .environmentObject(appState)
                 .preferredColorScheme(appState.colorScheme)
+                // URL Scheme：ish://new / chat?id= / share?text=&url=
+                .onOpenURL { url in
+                    appState.handleDeepLink(url)
+                }
         }
     }
 }
