@@ -150,12 +150,13 @@ enum JSScriptExecutor {
         guard let context else { return }
 
         let bridge = JSValue(newObjectIn: context)!
-        bridge.setObject(makeLogFunction(context: context), forKeyedSubscript: "log" as NSCopying)
-        bridge.setObject(makeNowFunction(context: context), forKeyedSubscript: "now" as NSCopying)
-        bridge.setObject(makeUUIDFunction(context: context), forKeyedSubscript: "uuid" as NSCopying)
-        bridge.setObject(makeBase64EncodeFunction(context: context), forKeyedSubscript: "base64Encode" as NSCopying)
-        bridge.setObject(makeBase64DecodeFunction(context: context), forKeyedSubscript: "base64Decode" as NSCopying)
-        context.setObject(bridge, forKeyedSubscript: "ish" as NSCopying)
+        bridge.setObject(makeLogFunction(context: context), forKeyedSubscript: NSString(string: "log"))
+        bridge.setObject(makeNowFunction(context: context), forKeyedSubscript: NSString(string: "now"))
+        bridge.setObject(makeUUIDFunction(context: context), forKeyedSubscript: NSString(string: "uuid"))
+        bridge.setObject(makeBase64EncodeFunction(context: context), forKeyedSubscript: NSString(string: "base64Encode"))
+        bridge.setObject(makeBase64DecodeFunction(context: context), forKeyedSubscript: NSString(string: "base64Decode"))
+        // JSContext 的下标 key 要求 NSObjectProtocol，用 NSString 而非 Swift String as NSCopying。
+        context.setObject(bridge, forKeyedSubscript: NSString(string: "ish"))
     }
 
     private static func makeLogFunction(context: JSContext) -> JSValue {
