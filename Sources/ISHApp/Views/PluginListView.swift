@@ -313,7 +313,7 @@ private struct PluginDetailView: View {
                 appState.setPluginScriptAuthorized(id: pluginID, authorized: true)
             }
         } message: {
-            Text("该插件含 JavaScript 脚本，授权后将在设备本地的 JavaScriptCore 沙盒中执行。基础桥接仅含日志/时间/UUID/Base64；文件、网络、剪贴板等能力需在下方单独授权。恶意或死循环脚本仍可能占用资源，请仅授权信任来源。")
+            Text("该插件含 JavaScript 或 WASM 代码，授权后将在设备本地沙盒执行。JS 基础桥接仅含日志/时间/UUID/Base64；文件、网络、剪贴板等能力需在下方单独授权。WASM 运行在隔离线性内存中。恶意或死循环代码仍可能占用资源，请仅授权信任来源。")
         }
         .alert("授予此能力？", isPresented: $showPermissionConfirm) {
             Button("取消", role: .cancel) { pendingPermission = nil }
@@ -478,7 +478,7 @@ private struct PluginDetailView: View {
                                 Spacer()
                                 Text(tool.source.title)
                                     .font(.caption2)
-                                    .foregroundStyle(tool.source == .script ? .orange : tool.source == .mcp ? .teal : .secondary)
+                                    .foregroundStyle(tool.source == .script ? .orange : tool.source == .mcp ? .teal : tool.source == .wasm ? .indigo : .secondary)
                             }
                             Text(tool.toolDescription)
                                 .font(.caption)

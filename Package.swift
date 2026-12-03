@@ -18,13 +18,22 @@ let package = Package(
         .package(
             url: "https://github.com/gonzalezreal/swift-markdown-ui",
             from: "2.4.1"
+        ),
+        // P5：WASM 插件运行时。锁定 0.2.0：该版本支持 iOS 12+ / Swift 6.0 tools，
+        // 与本项目 iOS 16 部署目标及 CI（Xcode 16.4 / Swift 6.1.2）兼容。
+        .package(
+            url: "https://github.com/swiftwasm/WasmKit.git",
+            exact: "0.2.0"
         )
     ],
     targets: [
         .executableTarget(
             name: "ISH",
             dependencies: [
-                .product(name: "MarkdownUI", package: "swift-markdown-ui")
+                .product(name: "MarkdownUI", package: "swift-markdown-ui"),
+                .product(name: "WasmKit", package: "WasmKit"),
+                .product(name: "WasmParser", package: "WasmKit"),
+                .product(name: "WasmTypes", package: "WasmKit")
             ],
             path: "Sources/ISHApp"
         )

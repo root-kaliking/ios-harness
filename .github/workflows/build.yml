@@ -55,6 +55,9 @@ jobs:
             MarkdownUI:
               url: https://github.com/gonzalezreal/swift-markdown-ui
               from: 2.4.1
+            WasmKit:
+              url: https://github.com/swiftwasm/WasmKit.git
+              exact: 0.2.0
           settingGroups:
             Unsigned:
               base:
@@ -74,6 +77,12 @@ jobs:
                 - path: __WORKSPACE__/Sources/ISHApp
               dependencies:
                 - package: MarkdownUI
+                - product: WasmKit
+                  package: WasmKit
+                - product: WasmParser
+                  package: WasmKit
+                - product: WasmTypes
+                  package: WasmKit
                 - target: ShareExtension
                 - target: WidgetExtension
               settings:

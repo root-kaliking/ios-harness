@@ -444,8 +444,8 @@ private extension URLSession {
     }
 }
 
-/// 保证 continuation 只 resume 一次：脚本正常完成与超时竞争时，先到者生效。
-private final class OnceGate {
+/// 保证 continuation 只 resume 一次：脚本/脚本类任务正常完成与超时竞争时，先到者生效。
+final class OnceGate {
     private let lock = NSLock()
     private var resolved = false
     private let continuation: CheckedContinuation<String, Error>

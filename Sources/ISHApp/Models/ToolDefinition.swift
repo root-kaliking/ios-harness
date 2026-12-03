@@ -12,6 +12,7 @@ enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case remote
     case script
     case mcp
+    case wasm
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
         case .remote: return "远程调度"
         case .script: return "脚本"
         case .mcp: return "MCP 工具"
+        case .wasm: return "WASM 模块"
         }
     }
 }
@@ -67,6 +69,12 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     /// MCP Server 上实际的工具名（本地 name 可与之不同，避免与其他插件冲突）。
     var mcpToolName: String
 
+    // MARK: - WASM 工具配置（仅 source == .wasm 时生效）
+    /// WASM 模块的 base64 编码字节。清单里内联，导入时解码执行。
+    var wasmBase64: String
+    /// 调用的导出函数名（默认 run）。
+    var wasmExportName: String
+
     init(
         id: UUID = UUID(),
         name: String = "",
@@ -80,7 +88,9 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         remoteTimeout: TimeInterval = 30,
         scriptCode: String = "",
         scriptTimeout: TimeInterval = 5,
-        mcpToolName: String = ""
+        mcpToolName: String = "",
+        wasmBase64: String = "",
+        wasmExportName: String = "run"
     ) {
         self.id = id
         self.name = name
@@ -95,6 +105,8 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         self.scriptCode = scriptCode
         self.scriptTimeout = scriptTimeout
         self.mcpToolName = mcpToolName
+        self.wasmBase64 = wasmBase64
+        self.wasmExportName = wasmExportName
     }
 
     /// 自定义解码：远程调度字段为后加字段，旧版本 data 缺失时用默认值填充，
@@ -102,7 +114,7 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, toolDescription, source, parametersSchema, isEnabled
         case remoteEndpoint, remoteMethod, remoteHeaders, remoteTimeout
-        case scriptCode, scriptTimeout, mcpToolName
+        case scriptCode, scriptTimeout, mcpToolName, wasmBase64, wasmExportName
     }
 
     init(from decoder: Decoder) throws {
@@ -120,5 +132,7 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         scriptCode = try c.decodeIfPresent(String.self, forKey: .scriptCode) ?? ""
         scriptTimeout = try c.decodeIfPresent(TimeInterval.self, forKey: .scriptTimeout) ?? 5
         mcpToolName = try c.decodeIfPresent(String.self, forKey: .mcpToolName) ?? ""
+        wasmBase64 = try c.decodeIfPresent(String.self, forKey: .wasmBase64) ?? ""
+        wasmExportName = try c.decodeIfPresent(String.self, forKey: .wasmExportName) ?? "run"
     }
 }

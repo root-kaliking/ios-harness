@@ -62,6 +62,15 @@ enum ToolExecutor {
             case .mcp:
                 result = try await executeMCP(call, tool: tool)
                 isError = false
+            case .wasm:
+                let args = parseArguments(call.arguments)
+                result = try await WasmExecutor.execute(
+                    wasmBase64: tool.wasmBase64,
+                    exportName: tool.wasmExportName,
+                    arguments: args,
+                    timeout: tool.remoteTimeout
+                )
+                isError = false
             }
         } catch {
             result = "工具执行失败：\(error.localizedDescription)"

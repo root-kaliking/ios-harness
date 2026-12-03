@@ -147,6 +147,17 @@ enum PluginService {
                 guard !tool.mcpToolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw PluginError.missingField("tools[].mcpToolName")
                 }
+            case .wasm:
+                guard !tool.wasmBase64.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let data = Data(base64Encoded: tool.wasmBase64), !data.isEmpty else {
+                    throw PluginError.invalidJSON("WASM 工具「\(name)」的 wasmBase64 不是合法 base64")
+                }
+                guard data.count <= 8 * 1024 * 1024 else {
+                    throw PluginError.invalidJSON("WASM 工具「\(name)」模块超过 8 MB 上限")
+                }
+                guard !tool.wasmExportName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginError.missingField("tools[].wasmExportName")
+                }
             }
         }
 
@@ -280,8 +291,8 @@ enum PluginService {
         }
         for plugin in plugins where plugin.isEnabled {
             for tool in plugin.manifest.tools where tool.isEnabled {
-                // 脚本工具必须用户显式授权插件后才暴露给模型，默认关闭。
-                if tool.source == .script && !plugin.scriptAuthorized { continue }
+                // 脚本/WASM 工具必须用户显式授权后才暴露给模型，默认关闭。
+                if (tool.source == .script || tool.source == .wasm) && !plugin.scriptAuthorized { continue }
                 let key = tool.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !key.isEmpty, !names.contains(key) else { continue }
                 names.insert(key)

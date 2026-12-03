@@ -451,6 +451,7 @@ struct InstalledPlugin: Identifiable, Codable, Hashable, Sendable {
     /// 统一作为「脚本执行授权」的判定依据，避免只授权了工具脚本却放行钩子脚本。
     var containsAnyScript: Bool {
         containsScriptTool
+            || manifest.tools.contains { $0.source == .wasm && $0.isEnabled }
             || manifest.hooks.contains { $0.action.kind == .script }
             || manifest.contextProviders.contains { $0.source == .script }
             || manifest.services.contains { $0.source == .script }

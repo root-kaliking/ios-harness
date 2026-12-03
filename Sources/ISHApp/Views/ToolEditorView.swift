@@ -114,6 +114,9 @@ private struct ToolDraftView: View {
             }
             return true
         }
+        if draft.source == .wasm {
+            return !draft.wasmBase64.trimmingCharacters(in: .whitespaces).isEmpty
+        }
         return true
     }
 
@@ -253,6 +256,26 @@ private struct ToolDetailView: View {
                     }
                     Button { addHeader() } label: { Label("添加请求头", systemImage: "plus") }
                 } header: { Text("自定义请求头") }
+            }
+
+            if tool.source == .wasm {
+                Section {
+                    TextEditor(text: $tool.wasmBase64)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(minHeight: 140)
+                        .textInputAutocapitalization(.never)
+                    TextField("导出函数名", text: $tool.wasmExportName)
+                        .textInputAutocapitalization(.never)
+                } header: { Text("WASM 模块") } footer: {
+                    Text("粘贴 .wasm 文件的 base64。模块须导出 memory 与目标函数，函数签名 (ptr:i32, len:i32)->i64，返回值高 32 位为结果指针、低 32 位为长度。上限 8 MB。通常由插件清单提供，不建议手动粘贴。")
+                }
+
+                Section {
+                    Label("WASM 在隔离的线性内存中执行，无文件/网络能力。宿主仅提供可选的日志桥接 env.log(ptr,len)。执行无法中断，超时仅停止等待。请仅运行信任来源的模块。",
+                          systemImage: "exclamationmark.shield")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } header: { Text("沙箱说明") }
             }
         }
         .navigationTitle("工具详情")
