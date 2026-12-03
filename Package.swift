@@ -24,6 +24,12 @@ let package = Package(
         .package(
             url: "https://github.com/swiftwasm/WasmKit.git",
             exact: "0.2.0"
+        ),
+        // WasmKit 0.2.0 的 SystemExtras 依赖 swift-system 1.5 的 Stat API；
+        // 锁定 1.5.0，避免新版 swift-system 的 API 变更导致编译失败。
+        .package(
+            url: "https://github.com/apple/swift-system.git",
+            exact: "1.5.0"
         )
     ],
     targets: [
@@ -31,7 +37,8 @@ let package = Package(
             name: "ISH",
             dependencies: [
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
-                .product(name: "WasmKit", package: "WasmKit")
+                .product(name: "WasmKit", package: "WasmKit"),
+                .product(name: "SystemPackage", package: "swift-system")
             ],
             path: "Sources/ISHApp"
         )
