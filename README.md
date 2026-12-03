@@ -76,7 +76,7 @@
 
 本地开发：用 Xcode 打开 `Package.swift`，选择 `ISH` scheme 运行到模拟器或真机。
 
-CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用 xcodegen 在临时目录生成无签名工程，再用 `xcodebuild archive`（iOS SDK）编译验证并产出裸包，移除 `_CodeSignature` 后用 `ldid -S` 伪签名，打包为供 **TrollStore 侧载**的 IPA（临时工程不入库）。
+CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-26`，默认 Xcode 26 / iOS 26 SDK）上用 xcodegen 在临时目录生成无签名工程，再用 `xcodebuild archive`（iOS SDK）编译验证并产出裸包，移除 `_CodeSignature` 后用 `ldid -S` 伪签名，打包为不依赖 Apple 证书的 IPA（临时工程不入库）。deployment target 固定 iOS 16，产物同时兼容 TrollStore 与 LiveContainer 两种侧载方式。
 
 > 说明：不使用 `swift build` 验证编译——App 依赖 UIKit（iOS-only），SwiftPM 在 macOS 主机上按 macOS 平台编译会失败；编译验证统一由 `xcodebuild archive` 完成。工程固定 Swift 5 语言模式、关闭 WMO，规避 Xcode 16 下 SwiftUI 重载歧义误报。
 
@@ -84,7 +84,20 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 
 价格自动更新：`.github/workflows/update-prices.yml` 每天 UTC 02:17（北京时间 10:17）运行 `scripts/fetch_prices.py`，从 OpenRouter 公开 API 拉取各厂商模型定价（失败时回退 LiteLLM），归一化为「美元/百万 token」写入 `data/model_prices.json`；价格无变化则不产生提交。使用仓库自带 `GITHUB_TOKEN`，无需额外配置。也可在 Actions 页面手动触发。
 
-安装：把 IPA 导入已安装 TrollStore 的设备，由 TrollStore 安装。注意 TrollStore 仅支持特定 iOS 版本，请以你设备上 TrollStore 的支持范围为准。
+### 安装（两条路径，产物通用）
+
+CI 产出的 IPA 是 `ldid` 伪签裸包，**同一份文件可用于 TrollStore 或 LiveContainer**：
+
+- **TrollStore**（永久免签、原生性能，首选）：适用于 TrollStore 支持的 iOS 版本（约 iOS 14.0～17.0，以设备实际支持为准）。把 IPA 导入 TrollStore，由其安装即可。
+- **LiveContainer**（iOS 26 等新系统）：TrollStore 依赖的 CoreTrust 漏洞在 iOS 17.0.1 被修复，iOS 18/26 无法使用。这些设备用 **LiveContainer + SideStore**（或 LiveContainer 内置 SideStore 版）运行本 IPA：
+  1. 先从 LiveContainer 官方 GitHub Releases 安装宿主（独立版需 SideStore 0.6.2+ / AltStore 2.2.1+，也可直接用内置 SideStore 的合体版），**只从官方来源下载**——第三方闭源构建可读容器内所有数据（含 Keychain）。
+  2. 在 LiveContainer 中导入本 IPA 并启动。
+  3. JIT 模式（iOS 26 以下可用）：开启 JIT 后绕过代码签名，无需给 IPA 签名；iOS 26 起 codesign 旁路收紧，改用 **JIT-Less 模式**，导入 SideStore/AltStore 证书或用付费账号的 `.p12` 给容器内 App 签名。
+  4. 免费 Apple ID 的宿主每 7 天需续签（SideStore 自动化）；容器内 App 不单独占用 3 App / 10 App ID 配额。
+
+> 脚本引擎说明：主 App 带 `dynamic-codesigning` entitlement 用于 JavaScriptCore JIT。在 TrollStore 或 LiveContainer 开启 JIT 时脚本走 JIT；无 JIT 时自动降级为解释器，插件脚本功能不受影响，仅执行变慢。
+
+> 液态玻璃：iOS 26+ 设备上，液态玻璃风格使用系统原生 `.glassEffect()`；iOS 16～25 设备使用材质 + 高光描边手写还原。详见下方「首次启动 UI 风格选择」。
 
 ## 开发阶段
 
@@ -148,7 +161,7 @@ ISH 的插件是**声明式清单**（`ish-plugin` JSON，纯数据），不含�
 - **分支切换**：每条 assistant 回复记录 `replyToID` 归属到具体用户消息。重新生成不会删除旧回复，而是新增一条分支；气泡下方显示 `1/N` 切换器。请求上下文只包含当前选中的分支，避免多分支内容重复进入模型。
 - **批量操作**：会话列表菜单进入选择模式，支持全选、批量归档/取消归档、批量删除（二次确认）。
 - **清除缓存**：设置页显示缓存占用，可清除 `URLCache` 网络缓存与临时导出文件，不触碰会话、模型配置与 Keychain。
-- **首次启动 UI 风格选择**：第一次打开 App Logo 动画后会进入风格选择页，可在「经典 UI」与「液态玻璃」间二选一，卡片内用对应风格实时渲染迷你预览。选择写入 `UserDefaults` 并注入全局环境，随时可在「设置 → 外观 → 界面风格」更改。**液态玻璃**用 iOS 16 可用的 `Material` 材质 + 渐变高光描边 + 定向高光反射 + 柔和阴影实现通透质感（标签栏材质、消息气泡高光等），不依赖 iOS 26 的 `.glassEffect()`，因此在 Xcode 16 / iOS 16 部署目标下可正常编译运行。
+- **首次启动 UI 风格选择**：第一次打开 App Logo 动画后会进入风格选择页，可在「经典 UI」与「液态玻璃」间二选一，卡片内用对应风格实时渲染迷你预览。选择写入 `UserDefaults` 并注入全局环境，随时可在「设置 → 外观 → 界面风格」更改。**液态玻璃**：iOS 26+ 用系统原生 `.glassEffect()` / `Glass.tint()`（按钮、卡片容器、TabView 原生玻璃栏），iOS 16～25 通过 `#available` 降级到 `Material` 材质 + 渐变高光描边 + 定向高光反射 + 柔和阴影的手写还原。遵循 Apple 规范，玻璃只用于导航/控件层，消息气泡等内容区不做玻璃化以保证可读性。deployment target 固定 iOS 16，在 Xcode 26 / iOS 26 SDK 下正常编译。
 
 ## 用量与效率说明
 
