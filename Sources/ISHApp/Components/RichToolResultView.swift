@@ -63,8 +63,9 @@ struct RichToolResultView: View {
 
     // MARK: - 表格
 
+    @ViewBuilder
     private var tableView: some View {
-        GuardLetTable(table: content.table) { table in
+        if let table = content.table {
             VStack(alignment: .leading, spacing: 6) {
                 if let title = content.title, !title.isEmpty {
                     Text(title).font(.caption.weight(.semibold))
@@ -78,6 +79,8 @@ struct RichToolResultView: View {
                     }
                 }
             }
+        } else {
+            Text("（表格数据缺失）").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -107,8 +110,13 @@ struct RichToolResultView: View {
 
     // MARK: - 表单
 
+    @ViewBuilder
     private var formView: some View {
-        FormView(form: content.form, onAction: onAction)
+        if let form = content.form {
+            FormView(form: form, onAction: onAction)
+        } else {
+            Text("（表单数据缺失）").font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private var fallbackText: some View {
@@ -168,16 +176,3 @@ private struct FormView: View {
     }
 }
 
-/// 可选内容包裹：table 为 nil 时显示占位。
-private struct GuardLetTable<Content: View>: View {
-    let table: RichTable?
-    @ViewBuilder let content: (RichTable) -> Content
-
-    var body: some View {
-        if let table {
-            content(table)
-        } else {
-            Text("（表格数据缺失）").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}

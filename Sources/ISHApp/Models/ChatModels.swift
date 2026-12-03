@@ -43,11 +43,12 @@ struct RichTable: Codable, Hashable, Sendable {
 }
 
 /// 富工具结果中的表单字段。
-struct RichFormField: Codable, Hashable, Sendable {
+struct RichFormField: Codable, Hashable, Sendable, Identifiable {
     var key: String
     var label: String
     var placeholder: String?
     var defaultValue: String?
+    var id: String { key }
 }
 
 /// 富工具结果中的表单。提交时用字段值替换 actionTemplate 中的 {{key}} 生成文本。
