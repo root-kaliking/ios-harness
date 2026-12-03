@@ -137,7 +137,7 @@ ISH 的插件是**声明式清单**（`ish-plugin` JSON，纯数据），不含�
   - **富工具结果**：脚本/远程工具返回含 `ishRich` 的 JSON（或直写 `{type: cards|table|form}`），UI 渲染为卡片/表格/表单，按钮与表单提交把文本回填输入框由用户确认，纯文本 `modelText` 仍回填模型。
   - **MCP 工具**：`source: mcp` 通过 JSON-RPC 2.0 `tools/call` 调用外部 MCP Server（Streamable HTTP，支持 SSE 响应），端点/请求头复用远程字段，`mcpToolName` 指定远端工具名。
   - **插件服务**：`services` 暴露可复用服务，其他插件脚本用 `ish.service.call(name, argsJSON)` 跨插件调用，调用深度上限 4 层防递归；脚本类服务需授权。
-- **P5 WASM 运行时**：`source: wasm` 用 WasmKit 在隔离线性内存执行 WebAssembly 模块（Rust/Go/AssemblyScript 编译产物），`wasmBase64` 内联模块、`wasmExportName` 指定导出函数。**ISH WASM ABI**：模块导出 `memory` 与目标函数，签名 `(ptr:i32, len:i32) -> i64`（高 32 位结果指针、低 32 位长度）；可选导出 `allocate(size)->i32` 分配输入缓冲，否则写入 offset 0；可选导入 `env.log(ptr,len)` 输出日志。WASM 无文件/网络能力，同样纳入脚本执行授权。
+- **P5 WASM 运行时**：`source: wasm` 用 WasmKit 在隔离线性内存执行 WebAssembly 模块（Rust/Go/AssemblyScript 编译产物），`wasmBase64` 内联模块、`wasmExportName` 指定导出函数。**ISH WASM ABI**：模块导出 `memory` 与目标函数，签名 `(ptr:i32, len:i32) -> i64`（高 32 位结果指针、低 32 位长度）；可选导出 `allocate(size)->i32` 分配输入缓冲，否则写入 offset 0；可选导入 `env.log(ptr,len)` 输出日志。WASM 无文件/网络能力，同样纳入脚本执行授权。可运行的最小示例见 `examples/wasm-demo`（Rust `no_std`，约 1 KB，含端到端 ABI 验证说明），其编译产物已内联进 `data/example-plugin.json` 的 `wasm_byte_stats` 工具。
 
 - **安全模型**：脚本/WASM 默认不授权，能力权限逐项开启，网络请求限定白名单域名；恶意或死循环代码仍可能占用后台线程至超时，**只导入可信来源**。所有执行结果在对话中可审阅。
 

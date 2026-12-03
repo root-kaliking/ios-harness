@@ -1,0 +1,16 @@
+[package]
+name = "ish-wasm-demo"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "ISH WASM ABI 演示模块：文本大写转换，输出富结果表格"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

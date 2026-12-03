@@ -1,0 +1,13 @@
+# Rust 演示模块（examples/wasm-demo）编译缓存
+# 保留 release 目录下的 .wasm 成品（供直接复制 base64），忽略其余 Cargo 中间产物
+examples/wasm-demo/target/**/*
+!examples/wasm-demo/target/wasm32-unknown-unknown/
+examples/wasm-demo/target/wasm32-unknown-unknown/**/*
+!examples/wasm-demo/target/wasm32-unknown-unknown/release/
+examples/wasm-demo/target/wasm32-unknown-unknown/release/**/*
+!examples/wasm-demo/target/wasm32-unknown-unknown/release/*.wasm
+examples/wasm-demo/Cargo.lock
+
+# 系统文件
+.DS_Store
+*.swp

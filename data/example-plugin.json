@@ -1,10 +1,17 @@
 {
   "id": "com.kaliking.ish.example.textkit",
   "name": "文本工具箱（示例）",
-  "version": "3.0",
+  "version": "3.1",
   "author": "ISH Contributors",
-  "pluginDescription": "示例插件：演示本地工具、快捷指令、事件钩子、上下文提供者、MCP 工具与可复用服务。含脚本内容（需授权脚本执行）。请仅导入信任来源的清单。",
-  "capabilities": ["local_tool", "command", "hook", "context_provider", "service"],
+  "pluginDescription": "示例插件：演示本地工具、脚本工具、WASM 工具、富结果、快捷指令、事件钩子、上下文提供者、MCP 工具与可复用服务。含脚本/WASM 内容（需在插件详情授权脚本执行）。请仅导入信任来源的清单。",
+  "capabilities": [
+    "local_tool",
+    "command",
+    "hook",
+    "context_provider",
+    "service",
+    "script"
+  ],
   "tools": [
     {
       "id": "A1B2C3D4-0001-4000-8000-000000000001",
@@ -35,6 +42,17 @@
       "mcpToolName": "search",
       "remoteHeaders": {},
       "remoteTimeout": 30
+    },
+    {
+      "id": "A1B2C3D4-0008-4000-8000-000000000008",
+      "name": "wasm_byte_stats",
+      "toolDescription": "示例 WASM 工具：在设备本地 WebAssembly 沙盒中统计输入 JSON 的字节数与可转大写字节数，并输出富结果表格。源码见 examples/wasm-demo（Rust）。需授权脚本执行。",
+      "source": "wasm",
+      "parametersSchema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"待统计文本\"}},\"required\":[\"text\"]}",
+      "isEnabled": true,
+      "wasmBase64": "AGFzbQEAAAABGgVgA39/fwBgAn9/AGABfwF/YAJ/fwF+YAAAAwcGAAEBAgMEBQMBABMGGQN/AUGAgMAAC38AQeaByAALfwBB8IHIAAsHNgUGbWVtb3J5AgAIYWxsb2NhdGUAAwNydW4ABApfX2RhdGFfZW5kAwELX19oZWFwX2Jhc2UDAgqOBQZjAQN/IAEgAmohAyAAKAIAIQQgASECA0AgBEGAgARJIQUCQANAIAIgA0YNASACQQFqIQIgBUUNAAsgAS0AACEFIAAgBEEBaiIBNgIAIAQgBToA5oHAgAAgASEEIAIhAQwBCwsLlwIBBH8jgICAgABBIGsiAiSAgICAAAJAAkAgAUUNAEEAIQMgAkEYakEANgIAIAJBEGpCADcDACACQgA3AwgDQAJAIAENACAAKAIAIQQgAyEBA0AgAUUNBCABQX9qIQEgBEGAgARPDQACQCADQRRLDQAgACAEQQFqIgU2AgAgBCACQQhqIAFqLQAAOgDmgcCAACABIQMgBSEEDAELCyABQRQQgoCAgAAACwJAIANBFEYNACACQQhqIANqIAFBCm4iBEH2AWwgAWpBMHI6AAAgA0EBaiEDIAQhAQwBCwtBFEEUEIKAgIAAAAsgACgCACIBQYCABE8NACABQTA6AOaBwIAAIAAgAUEBajYCAAsgAkEgaiSAgICAAAsJABCFgICAAAALEgBBAEHmgcSAACAAQYCABEsbC+0BAgN/AX4jgICAgABBEGsiAiSAgICAAEEAIQNBASAAIAFBAUgbIQAgAUEAIAFBAEobIgFBgIAEIAFBgIAESBsiBCEBAkADQCABRQ0BIAFBf2ohASADIAAtAABBn39qQf8BcUEaSWohAyAAQQFqIQAMAAsLIAJBADYCDCACQQxqQYCAwIAAQakBEICAgIAAIAJBDGogBBCBgICAACACQQxqQamBwIAAQRoQgICAgAAgAkEMaiADEIGAgIAAIAJBDGpBw4HAgABBIxCAgICAACACNQIMIQUgAkEQaiSAgICAACAFQeaBwIAArUIghoQLAwAACwvwAQEAQYCAwAAL5gF7Im1vZGVsVGV4dCI6IldBU00g5qih5Z2X5bey5Zyo5pys5Zyw5rKZ55uS5aSE55CG6L6T5YWl44CCIiwiaXNoUmljaCI6eyJ0eXBlIjoidGFibGUiLCJ0aXRsZSI6IldBU00g5a2X6IqC57uf6K6hIiwiaGVhZGVycyI6WyLmjIfmoIciLCLmlbDlgLwiXSwicm93cyI6W1si6L6T5YWl5a2X6IqCIiwiIl0sWyLlj6/ovazlpKflhpnlrZfoioIiLCIiXSxbIuadpea6kCIsIlJ1c3QgV0FTTSDmqKHlnZciXV19fQ==",
+      "wasmExportName": "run",
+      "remoteTimeout": 5
     }
   ],
   "commands": [
@@ -46,7 +64,9 @@
     }
   ],
   "promptSnippet": null,
-  "permissions": ["defaults"],
+  "permissions": [
+    "defaults"
+  ],
   "networkDomains": [],
   "hooks": [
     {
