@@ -31,9 +31,7 @@ let package = Package(
             name: "ISH",
             dependencies: [
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
-                .product(name: "WasmKit", package: "WasmKit"),
-                .product(name: "WasmParser", package: "WasmKit"),
-                .product(name: "WasmTypes", package: "WasmKit")
+                .product(name: "WasmKit", package: "WasmKit")
             ],
             path: "Sources/ISHApp"
         )

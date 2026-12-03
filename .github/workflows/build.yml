@@ -77,12 +77,7 @@ jobs:
                 - path: __WORKSPACE__/Sources/ISHApp
               dependencies:
                 - package: MarkdownUI
-                - product: WasmKit
-                  package: WasmKit
-                - product: WasmParser
-                  package: WasmKit
-                - product: WasmTypes
-                  package: WasmKit
+                - package: WasmKit
                 - target: ShareExtension
                 - target: WidgetExtension
               settings:

@@ -5,8 +5,6 @@
 
 import Foundation
 import WasmKit
-import WasmParser
-import WasmTypes
 
 /// WASM 工具执行引擎（P5）：用 WasmKit 在设备本地运行 WebAssembly 模块。
 ///
