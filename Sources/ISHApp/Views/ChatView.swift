@@ -32,8 +32,19 @@ struct ChatView: View {
     // 本会话插件作用域
     @State private var showSessionPlugins = false
 
+    // P3：@ 上下文提供者候选
+    @State private var isLoadingContext = false
+    // P3：脚本触发的系统分享
+    @State private var scriptShareText: String?
+
     /// 用户工具 + 本会话生效插件贡献的工具（已过滤全局与会话级开关），交给模型做 function calling。
     private var tools: [ToolDefinition] { appState.effectiveTools(in: sessionID) }
+
+    /// 当前 @ 候选项列表（内置 + 插件提供者），用于横向候选条展示。
+    private var contextProviders: [(plugin: InstalledPlugin?, provider: ContextProviderDefinition)] {
+        ContextProviderService.builtIns.map { (plugin: nil, provider: $0) }
+            + appState.effectiveContextProviders(in: sessionID).map { (plugin: $0.plugin, provider: $0.provider) }
+    }
 
     private var canSend: Bool {
         !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingImages.isEmpty
@@ -132,6 +143,17 @@ struct ChatView: View {
         .sheet(isPresented: $showSessionPlugins) {
             SessionPluginScopeView(sessionID: sessionID)
                 .environmentObject(appState)
+        }
+        .sheet(isPresented: Binding(
+            get: { scriptShareText != nil },
+            set: { if !$0 { scriptShareText = nil } }
+        )) {
+            TextShareActivityView(text: scriptShareText ?? "")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ishScriptShareRequest)) { notification in
+            if let text = notification.userInfo?["text"] as? String {
+                scriptShareText = text
+            }
         }
     }
 
@@ -363,6 +385,32 @@ struct ChatView: View {
                 }
             }
 
+            // P3：@ 上下文提供者候选条——输入 @ 后展示可插入的动态上下文。
+            if !contextProviders.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(contextProviders, id: \.provider.id) { entry in
+                            Button {
+                                insertContext(entry.provider, plugin: entry.plugin)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "at")
+                                    Text(entry.provider.title.isEmpty ? entry.provider.trigger : entry.provider.title)
+                                }
+                                .font(.caption)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.teal.opacity(0.12))
+                                .foregroundStyle(Color.teal)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoadingContext)
+                        }
+                    }
+                }
+            }
+
             HStack(alignment: .bottom, spacing: 8) {
                 Button {
                     pasteImageFromClipboard()
@@ -482,6 +530,35 @@ struct ChatView: View {
     private func applyTemplate(_ template: PromptTemplate) {
         inputText = template.content
         isInputFocused = true
+    }
+
+    /// P3：插入上下文提供者内容。若输入末尾有未完成的 @trigger，先移除它再插入。
+    private func insertContext(_ provider: ContextProviderDefinition, plugin: InstalledPlugin?) {
+        isLoadingContext = true
+        // 移除末尾正在输入的 @trigger（若有）。
+        if let atIndex = inputText.lastIndex(of: "@") {
+            let after = inputText[inputText.index(after: atIndex)...]
+            if !after.contains(where: { $0.isWhitespace || $0.isNewline }) {
+                inputText = String(inputText[..<atIndex])
+            }
+        }
+        let query = provider.trigger
+        Task { @MainActor in
+            let content = await ContextProviderService.content(
+                for: provider,
+                plugin: plugin,
+                query: query,
+                appState: appState
+            )
+            if !content.isEmpty {
+                let separator = inputText.isEmpty ? "" : "\n"
+                inputText += separator + content
+            } else {
+                appState.pluginInstallMessage = "上下文「\(provider.title)」未返回内容"
+            }
+            isLoadingContext = false
+            isInputFocused = true
+        }
     }
 
     private func pasteImageFromClipboard() {
@@ -673,6 +750,20 @@ private struct MessageBubble: View {
             }
         }
     }
+}
+
+/// P3：脚本通过 ish.share(text) 提交的纯文本系统分享面板。
+private struct TextShareActivityView: UIViewControllerRepresentable {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in dismiss() }
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 #Preview {

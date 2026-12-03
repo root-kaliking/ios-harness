@@ -5,6 +5,25 @@
 
 import Foundation
 import JavaScriptCore
+import UIKit
+
+/// 脚本桥接配置（P3）：携带用户已授予的权限、网络白名单、插件沙箱目录与标识。
+/// 未授予的权限对应的桥接函数不会注入到 JSContext，脚本调用即抛错。
+struct ScriptBridgeConfig {
+    var grantedPermissions: Set<PluginPermission> = []
+    var networkDomains: Set<String> = []
+    /// 插件专属沙箱目录（fileSystem 权限下的读写根）。
+    var sandboxDirectory: URL?
+    /// 插件标识，用于 defaults 命名空间隔离。
+    var pluginID: String = ""
+    /// 脚本发起系统分享时的回调（在主线程执行）。
+    var shareHandler: ((String) -> Void)?
+}
+
+/// 脚本桥接通知：share 能力触发时广播，App 层监听后弹出系统分享面板。
+extension Notification.Name {
+    static let ishScriptShareRequest = Notification.Name("ish.script.share.request")
+}
 
 /// 脚本执行错误。统一对外暴露可读文案。
 enum ScriptExecutionError: LocalizedError {
@@ -65,7 +84,13 @@ enum JSScriptExecutor {
     }
 
     /// 执行一次脚本。线程安全，可在任意 async 上下文 await。
-    static func execute(code: String, args: [String: Any], timeout: TimeInterval) async throws -> String {
+    /// - parameter config: P3 桥接配置；nil 时仅注入基础纯函数（保持 P2 行为）。
+    static func execute(
+        code: String,
+        args: [String: Any],
+        timeout: TimeInterval,
+        config: ScriptBridgeConfig? = nil
+    ) async throws -> String {
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ScriptExecutionError.emptyCode
         }
@@ -76,7 +101,7 @@ enum JSScriptExecutor {
             let queue = DispatchQueue(label: "ish.script.execute", qos: .userInitiated)
             let work = DispatchWorkItem {
                 do {
-                    let result = try runScript(code: code, args: args)
+                    let result = try runScript(code: code, args: args, config: config)
                     gate.resolve(.success(result))
                 } catch {
                     gate.resolve(.failure(error))
@@ -93,7 +118,7 @@ enum JSScriptExecutor {
 
     // MARK: - 内部执行
 
-    private static func runScript(code: String, args: [String: Any]) throws -> String {
+    private static func runScript(code: String, args: [String: Any], config: ScriptBridgeConfig?) throws -> String {
         let vm = JSVirtualMachine()
         let context = JSContext(virtualMachine: vm)
 
@@ -107,7 +132,7 @@ enum JSScriptExecutor {
             }
         }
 
-        installBridge(in: context)
+        installBridge(in: context, config: config)
 
         // 1) 执行脚本主体，定义 run 等全局函数。
         context?.evaluateScript(code)
@@ -145,8 +170,9 @@ enum JSScriptExecutor {
 
     // MARK: - 受限桥接
 
-    /// 只注入纯函数，不暴露任何原生对象 / 网络 / 文件能力。
-    private static func installBridge(in context: JSContext?) {
+    /// 注入桥接函数。基础纯函数始终可用；能力函数仅当用户已授予对应权限时才注入。
+    /// 未注入的函数在 JS 中调用会得到 undefined，脚本需自行判空。
+    private static func installBridge(in context: JSContext?, config: ScriptBridgeConfig?) {
         guard let context else { return }
 
         let bridge = JSValue(newObjectIn: context)!
@@ -155,9 +181,54 @@ enum JSScriptExecutor {
         bridge.setObject(makeUUIDFunction(context: context), forKeyedSubscript: NSString(string: "uuid"))
         bridge.setObject(makeBase64EncodeFunction(context: context), forKeyedSubscript: NSString(string: "base64Encode"))
         bridge.setObject(makeBase64DecodeFunction(context: context), forKeyedSubscript: NSString(string: "base64Decode"))
+
+        guard let config else {
+            context.setObject(bridge, forKeyedSubscript: NSString(string: "ish"))
+            return
+        }
+
+        // fileSystem：ish.fs.read(path) / write(path, text) / list()
+        if config.grantedPermissions.contains(.fileSystem) {
+            let fs = JSValue(newObjectIn: context)!
+            fs.setObject(makeFSReadFunction(context: context, config: config), forKeyedSubscript: NSString(string: "read"))
+            fs.setObject(makeFSWriteFunction(context: context, config: config), forKeyedSubscript: NSString(string: "write"))
+            fs.setObject(makeFSListFunction(context: context, config: config), forKeyedSubscript: NSString(string: "list"))
+            bridge.setObject(fs, forKeyedSubscript: NSString(string: "fs"))
+        }
+
+        // network：ish.net.get(url) / post(url, body) —— 仅白名单域名。
+        if config.grantedPermissions.contains(.network) {
+            let net = JSValue(newObjectIn: context)!
+            net.setObject(makeNetRequestFunction(context: context, config: config, method: "GET"), forKeyedSubscript: NSString(string: "get"))
+            net.setObject(makeNetRequestFunction(context: context, config: config, method: "POST"), forKeyedSubscript: NSString(string: "post"))
+            bridge.setObject(net, forKeyedSubscript: NSString(string: "net"))
+        }
+
+        // clipboard：ish.clipboard.read()
+        if config.grantedPermissions.contains(.clipboard) {
+            let clipboard = JSValue(newObjectIn: context)!
+            clipboard.setObject(makeClipboardReadFunction(context: context), forKeyedSubscript: NSString(string: "read"))
+            bridge.setObject(clipboard, forKeyedSubscript: NSString(string: "clipboard"))
+        }
+
+        // share：ish.share(text) —— 通过通知提交给主线程 UI。
+        if config.grantedPermissions.contains(.share) {
+            bridge.setObject(makeShareFunction(context: context), forKeyedSubscript: NSString(string: "share"))
+        }
+
+        // defaults：ish.defaults.get(key) / set(key, value)
+        if config.grantedPermissions.contains(.defaults) {
+            let defaults = JSValue(newObjectIn: context)!
+            defaults.setObject(makeDefaultsGetFunction(context: context, config: config), forKeyedSubscript: NSString(string: "get"))
+            defaults.setObject(makeDefaultsSetFunction(context: context, config: config), forKeyedSubscript: NSString(string: "set"))
+            bridge.setObject(defaults, forKeyedSubscript: NSString(string: "defaults"))
+        }
+
         // JSContext 的下标 key 要求 NSObjectProtocol，用 NSString 而非 Swift String as NSCopying。
         context.setObject(bridge, forKeyedSubscript: NSString(string: "ish"))
     }
+
+    // MARK: - 受限能力桥接实现
 
     private static func makeLogFunction(context: JSContext) -> JSValue {
         // 返回 Bool 而非 Void：JSCore 对无返回闭板的签名推断偶有问题，Bool 稳定。
@@ -190,6 +261,158 @@ enum JSScriptExecutor {
             guard let data = Data(base64Encoded: encoded) else { return "" }
             return String(data: data, encoding: .utf8) ?? ""
         }, in: context)
+    }
+
+    // MARK: - fileSystem 桥接（沙箱目录内）
+
+    /// 把相对路径解析到插件沙箱目录，并阻止越界（../ 与绝对路径）。
+    private static func resolveSandboxPath(_ relative: String, config: ScriptBridgeConfig) -> URL? {
+        guard let root = config.sandboxDirectory else { return nil }
+        let trimmed = relative.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/"), !trimmed.contains("..") else { return nil }
+        return root.appendingPathComponent(trimmed)
+    }
+
+    private static func makeFSReadFunction(context: JSContext, config: ScriptBridgeConfig) -> JSValue {
+        JSValue(object: { (path: String) -> String in
+            guard let url = resolveSandboxPath(path, config: config),
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+            return String(text.prefix(64_000))
+        }, in: context)
+    }
+
+    private static func makeFSWriteFunction(context: JSContext, config: ScriptBridgeConfig) -> JSValue {
+        JSValue(object: { (path: String, text: String) -> Bool in
+            guard let url = resolveSandboxPath(path, config: config) else { return false }
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                return true
+            } catch {
+                return false
+            }
+        }, in: context)
+    }
+
+    private static func makeFSListFunction(context: JSContext, config: ScriptBridgeConfig) -> JSValue {
+        JSValue(object: { () -> String in
+            guard let root = config.sandboxDirectory,
+                  let files = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return "[]" }
+            let payload = files.reduce(into: [String]()) { result, name in
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path, isDirectory: &isDir), !isDir.boolValue {
+                    result.append(name)
+                }
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return "[]" }
+            return json
+        }, in: context)
+    }
+
+    // MARK: - network 桥接（白名单域名）
+
+    private static func makeNetRequestFunction(context: JSContext, config: ScriptBridgeConfig, method: String) -> JSValue {
+        JSValue(object: { (urlString: String, body: String) -> String in
+            guard let url = URL(string: urlString),
+                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  let host = url.host?.lowercased(),
+                  config.networkDomains.contains(host) else {
+                return ""
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = method
+            request.timeoutInterval = 15
+            if method == "POST", !body.isEmpty {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = body.data(using: .utf8)
+            }
+            // 脚本线程为后台队列，使用同步请求；超时由 URLRequest 控制。
+            let result = URLSession.shared.synchronousData(for: request)
+            switch result {
+            case .success(let data):
+                return String(String(data: data, encoding: .utf8)?.prefix(32_000) ?? "")
+            case .failure:
+                return ""
+            }
+        }, in: context)
+    }
+
+    // MARK: - clipboard 桥接
+
+    private static func makeClipboardReadFunction(context: JSContext) -> JSValue {
+        JSValue(object: { () -> String in
+            // UIPasteboard 需主线程访问，用同步切主线程读取。
+            var text = ""
+            if Thread.isMainThread {
+                text = UIPasteboard.general.string ?? ""
+            } else {
+                DispatchQueue.main.sync { text = UIPasteboard.general.string ?? "" }
+            }
+            return String(text.prefix(16_000))
+        }, in: context)
+    }
+
+    // MARK: - share 桥接
+
+    private static func makeShareFunction(context: JSContext) -> JSValue {
+        JSValue(object: { (text: String) -> Bool in
+            guard !text.isEmpty else { return false }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .ishScriptShareRequest,
+                    object: nil,
+                    userInfo: ["text": text]
+                )
+            }
+            return true
+        }, in: context)
+    }
+
+    // MARK: - defaults 桥接（独立命名空间）
+
+    private static func defaultsSuite(config: ScriptBridgeConfig) -> UserDefaults? {
+        let suffix = config.pluginID.isEmpty ? "unknown" : config.pluginID
+        return UserDefaults(suiteName: "ish.plugin.\(suffix)")
+    }
+
+    private static func makeDefaultsGetFunction(context: JSContext, config: ScriptBridgeConfig) -> JSValue {
+        JSValue(object: { (key: String) -> String in
+            defaultsSuite(config: config)?.string(forKey: key) ?? ""
+        }, in: context)
+    }
+
+    private static func makeDefaultsSetFunction(context: JSContext, config: ScriptBridgeConfig) -> JSValue {
+        JSValue(object: { (key: String, value: String) -> Bool in
+            guard !key.isEmpty else { return false }
+            defaultsSuite(config: config)?.set(value, forKey: key)
+            return true
+        }, in: context)
+    }
+}
+
+/// URLSession 同步请求辅助：脚本在后台队列执行，用 semaphore 等待结果。
+private extension URLSession {
+    enum SyncResult {
+        case success(Data)
+        case failure(Error)
+    }
+
+    func synchronousData(for request: URLRequest) -> SyncResult {
+        let semaphore = DispatchSemaphore(value: 0)
+        var result: SyncResult = .failure(URLError(.unknown))
+        let task = self.dataTask(with: request) { data, _, error in
+            if let error {
+                result = .failure(error)
+            } else if let data {
+                result = .success(data)
+            }
+            semaphore.signal()
+        }
+        task.resume()
+        _ = semaphore.wait(timeout: .now() + request.timeoutInterval + 2)
+        task.cancel()
+        return result
     }
 }
 

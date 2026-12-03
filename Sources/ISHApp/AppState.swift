@@ -239,8 +239,30 @@ final class AppState: ObservableObject {
         let session = ChatSession()
         sessions.insert(session, at: 0)
         persistSessions()
+        // P3：onSessionCreate 钩子（fire-and-forget，不阻塞建会话）。
+        // 钩子的 appendSystem 片段写入会话级临时存储，下次请求由 onBeforeRequest 读取。
+        let sessionID = session.id
+        Task { [weak self] in
+            guard let self else { return }
+            let context = PluginHookContext(
+                event: .onSessionCreate,
+                sessionID: sessionID.uuidString
+            )
+            let result = await PluginHookService.run(
+                event: .onSessionCreate,
+                sessionID: sessionID,
+                context: context,
+                appState: self
+            )
+            if !result.appendSystem.isEmpty {
+                self.sessionHookAdditions[sessionID.uuidString] = result.appendSystem
+            }
+        }
         return session
     }
+
+    /// P3：会话由 onSessionCreate 钩子注入的系统提示词片段（内存态，重启后丢失）。
+    @Published var sessionHookAdditions: [String: [String]] = [:]
 
     func deleteSession(id: UUID) {
         sessions.removeAll { $0.id == id }
@@ -324,14 +346,17 @@ final class AppState: ObservableObject {
     @discardableResult
     func installPlugin(_ manifest: PluginManifest, source: PluginSource) -> InstalledPlugin {
         if let index = installedPlugins.firstIndex(where: { $0.manifest.id == manifest.id }) {
-            let wasEnabled = installedPlugins[index].isEnabled
-            let originalSource = installedPlugins[index].source
+            let previous = installedPlugins[index]
+            // 升级保留用户已有的启用/授权状态，仅替换清单内容。
             let updated = InstalledPlugin(
-                id: installedPlugins[index].id,
+                id: previous.id,
                 manifest: manifest,
-                isEnabled: wasEnabled,
+                isEnabled: previous.isEnabled,
                 installedAt: Date(),
-                source: originalSource == .bundled ? .bundled : source
+                source: previous.source == .bundled ? .bundled : source,
+                scriptAuthorized: previous.scriptAuthorized,
+                // 新清单里已移除的权限不再保留，避免授权范围意外扩大。
+                grantedPermissions: previous.grantedPermissions.filter { manifest.permissions.contains($0) }
             )
             installedPlugins[index] = updated
             LogService.shared.info("插件已升级：\(manifest.name) \(manifest.version)", subsystem: "Plugin")
@@ -357,14 +382,45 @@ final class AppState: ObservableObject {
     }
 
     /// 授权/撤销插件的脚本执行（默认关闭）。脚本能力风险高，必须用户显式授权。
+    /// P3 起覆盖所有脚本贡献（工具脚本 / 钩子脚本 / 脚本上下文提供者）。
     func setPluginScriptAuthorized(id: UUID, authorized: Bool) {
         guard let index = installedPlugins.firstIndex(where: { $0.id == id }),
-              installedPlugins[index].containsScriptTool else { return }
+              installedPlugins[index].containsAnyScript else { return }
         installedPlugins[index].scriptAuthorized = authorized
         LogService.shared.info(
             authorized ? "已授权插件脚本执行：\(installedPlugins[index].manifest.name)" : "已撤销插件脚本授权：\(installedPlugins[index].manifest.name)",
             subsystem: "Script"
         )
+    }
+
+    /// P3：授予/撤销插件的某项危险能力。技能必须在清单声明范围内。
+    func setPluginPermission(id: UUID, permission: PluginPermission, granted: Bool) {
+        guard let index = installedPlugins.firstIndex(where: { $0.id == id }),
+              installedPlugins[index].manifest.permissions.contains(permission) else { return }
+        var set = Set(installedPlugins[index].grantedPermissions)
+        if granted { set.insert(permission) } else { set.remove(permission) }
+        installedPlugins[index].grantedPermissions = set.sorted { $0.rawValue < $1.rawValue }
+        LogService.shared.info(
+            "\(granted ? "授予" : "撤销")插件能力 \(permission.title)：\(installedPlugins[index].manifest.name)",
+            subsystem: "Plugin"
+        )
+    }
+
+    /// P3：某会话内生效的插件钩子（全局脚本授权已开启的才返回，避免未授权脚本被执行）。
+    func effectiveHooks(in sessionID: UUID) -> [(plugin: InstalledPlugin, hook: PluginHook)] {
+        pluginsActive(in: sessionID).flatMap { plugin in
+            plugin.manifest.hooks.map { (plugin: plugin, hook: $0) }
+        }
+    }
+
+    /// P3：某会话内生效的上下文提供者（脚本类需脚本授权）。
+    func effectiveContextProviders(in sessionID: UUID) -> [(plugin: InstalledPlugin, provider: ContextProviderDefinition)] {
+        pluginsActive(in: sessionID).flatMap { plugin in
+            plugin.manifest.contextProviders.compactMap { provider -> (InstalledPlugin, ContextProviderDefinition)? in
+                if provider.source == .script && !plugin.scriptAuthorized { return nil }
+                return (plugin, provider)
+            }
+        }
     }
 
     /// 是否已存在同 id 插件（URL 安装前判重）。

@@ -86,6 +86,7 @@ final class ChatViewModel: ObservableObject {
             replyToID: userMessage.id,
             tools: tools,
             branchID: userMessage.branchID,
+            userMessageID: userMessage.id,
             firstUserText: isFirstUserMessage ? trimmed : nil
         )
     }
@@ -136,7 +137,8 @@ final class ChatViewModel: ObservableObject {
             replyToID: userID,
             contextOverride: context,
             tools: tools,
-            branchID: branchID
+            branchID: branchID,
+            userMessageID: nil
         )
     }
 
@@ -218,6 +220,7 @@ final class ChatViewModel: ObservableObject {
         contextOverride: [ChatMessage]? = nil,
         tools: [ToolDefinition],
         branchID: UUID,
+        userMessageID: UUID?,
         firstUserText: String? = nil
     ) {
         guard let preset = appState.activePreset else {
@@ -245,8 +248,35 @@ final class ChatViewModel: ObservableObject {
             var currentAssistantID = assistantID
             var context = contextOverride ?? self.visibleMessages
             var rounds = 0
+            /// P3：钩子追加的系统提示词片段，跨工具轮次累积。
+            var hookSystemAdditions: [String] = []
 
             do {
+                // P3：onUserMessage 钩子——在真正发请求前可改写用户消息文本。
+                if let userMessageID,
+                   let userIndex = self.messages.firstIndex(where: { $0.id == userMessageID }),
+                   let sessionID = self.sessionID {
+                    let originalText = self.messages[userIndex].content
+                    var hookContext = PluginHookContext(
+                        event: .onUserMessage,
+                        sessionID: sessionID.uuidString,
+                        userText: originalText,
+                        modelName: preset.modelName
+                    )
+                    let hookResult = await PluginHookService.run(
+                        event: .onUserMessage,
+                        sessionID: sessionID,
+                        context: hookContext,
+                        appState: self.appState
+                    )
+                    if let replacement = hookResult.replacement, !replacement.isEmpty {
+                        self.messages[userIndex].content = replacement
+                        hookContext.userText = replacement
+                        context = self.visibleMessages
+                    }
+                    hookSystemAdditions.append(contentsOf: hookResult.appendSystem)
+                }
+
                 while rounds < Self.maxToolRounds {
                     try Task.checkCancellation()
                     rounds += 1
@@ -266,10 +296,32 @@ final class ChatViewModel: ObservableObject {
                         subsystem: "Chat"
                     )
 
+                    // P3：onBeforeRequest 钩子——每轮请求前可追加系统提示词。
+                    var effectiveSystemPrompt = self.scopedSystemPrompt
+                    if let sessionID = self.sessionID {
+                        let beforeContext = PluginHookContext(
+                            event: .onBeforeRequest,
+                            sessionID: sessionID.uuidString,
+                            userText: requestMessages.last(where: { $0.role == .user })?.content ?? "",
+                            modelName: preset.modelName
+                        )
+                        let beforeResult = await PluginHookService.run(
+                            event: .onBeforeRequest,
+                            sessionID: sessionID,
+                            context: beforeContext,
+                            appState: self.appState
+                        )
+                        let sessionCreationAdditions = self.appState.sessionHookAdditions[sessionID.uuidString] ?? []
+                        let additions = sessionCreationAdditions + hookSystemAdditions + beforeResult.appendSystem
+                        if !additions.isEmpty {
+                            effectiveSystemPrompt += "\n\n" + additions.joined(separator: "\n")
+                        }
+                    }
+
                     let stream = self.service.stream(
                         preset: preset,
                         messages: requestMessages,
-                        systemPrompt: self.scopedSystemPrompt,
+                        systemPrompt: effectiveSystemPrompt,
                         apiKey: apiKey,
                         tools: tools
                     )
@@ -321,9 +373,32 @@ final class ChatViewModel: ObservableObject {
                         if result.isError {
                             LogService.shared.warning("工具 \(result.name) 返回错误", subsystem: "Tool")
                         }
+
+                        // P3：onToolResult 钩子——可改写工具结果内容再回填给模型。
+                        var finalContent = result.content
+                        if let sessionID = self.sessionID {
+                            let toolContext = PluginHookContext(
+                                event: .onToolResult,
+                                sessionID: sessionID.uuidString,
+                                toolName: result.name,
+                                toolResult: result.content,
+                                modelName: preset.modelName
+                            )
+                            let toolHookResult = await PluginHookService.run(
+                                event: .onToolResult,
+                                sessionID: sessionID,
+                                context: toolContext,
+                                appState: self.appState
+                            )
+                            if let replacement = toolHookResult.replacement, !replacement.isEmpty {
+                                finalContent = replacement
+                            }
+                            hookSystemAdditions.append(contentsOf: toolHookResult.appendSystem)
+                        }
+
                         self.messages.append(ChatMessage(
                             role: .tool,
-                            content: result.content,
+                            content: finalContent,
                             branchID: branchID,
                             toolCallID: result.callID,
                             toolName: result.name
@@ -347,6 +422,27 @@ final class ChatViewModel: ObservableObject {
                 if rounds >= Self.maxToolRounds && self.activeToolName == nil {
                     LogService.shared.warning("工具调用达到上限 \(Self.maxToolRounds) 轮，自动停止", subsystem: "Chat")
                     self.errorMessage = "工具调用已达上限（\(Self.maxToolRounds) 轮），已自动停止以避免循环。"
+                }
+
+                // P3：onAssistantMessage 钩子——回复完成后可观察/改写最终回复。
+                if let sessionID = self.sessionID,
+                   let finalAssistant = self.messages.first(where: { $0.id == currentAssistantID }) {
+                    let assistantContext = PluginHookContext(
+                        event: .onAssistantMessage,
+                        sessionID: sessionID.uuidString,
+                        assistantText: finalAssistant.content,
+                        modelName: preset.modelName
+                    )
+                    let assistantHookResult = await PluginHookService.run(
+                        event: .onAssistantMessage,
+                        sessionID: sessionID,
+                        context: assistantContext,
+                        appState: self.appState
+                    )
+                    if let replacement = assistantHookResult.replacement, !replacement.isEmpty,
+                       let index = self.messages.firstIndex(where: { $0.id == currentAssistantID }) {
+                        self.messages[index].content = replacement
+                    }
                 }
 
                 // 首条消息成功后异步生成会话标题，不阻塞对话流；失败回退到消息前缀。
@@ -374,6 +470,25 @@ final class ChatViewModel: ObservableObject {
                 self.isGenerating = false
                 self.activeToolName = nil
                 self.errorMessage = error.localizedDescription
+
+                // P3：onError 钩子——可观察错误或改写展示给用户的错误文案。
+                if let sessionID = self.sessionID {
+                    let errorContext = PluginHookContext(
+                        event: .onError,
+                        sessionID: sessionID.uuidString,
+                        errorMessage: error.localizedDescription,
+                        modelName: preset.modelName
+                    )
+                    let errorHookResult = await PluginHookService.run(
+                        event: .onError,
+                        sessionID: sessionID,
+                        context: errorContext,
+                        appState: self.appState
+                    )
+                    if let replacement = errorHookResult.replacement, !replacement.isEmpty {
+                        self.errorMessage = replacement
+                    }
+                }
                 self.removeEmptyAssistant(currentAssistantID)
             }
         }

@@ -284,6 +284,8 @@ private struct PluginDetailView: View {
     @State private var showExport = false
     @State private var exportURL: URL?
     @State private var showScriptAuthConfirm = false
+    @State private var pendingPermission: PluginPermission?
+    @State private var showPermissionConfirm = false
 
     private var plugin: InstalledPlugin? {
         appState.installedPlugins.first { $0.id == pluginID }
@@ -311,7 +313,18 @@ private struct PluginDetailView: View {
                 appState.setPluginScriptAuthorized(id: pluginID, authorized: true)
             }
         } message: {
-            Text("该插件含 JavaScript 脚本工具，授权后将在设备本地的 JavaScriptCore 沙盒中执行。脚本无法访问网络、文件或系统 API，但恶意或死循环脚本仍可能占用 CPU 与内存。请仅授权你信任的来源。")
+            Text("该插件含 JavaScript 脚本，授权后将在设备本地的 JavaScriptCore 沙盒中执行。基础桥接仅含日志/时间/UUID/Base64；文件、网络、剪贴板等能力需在下方单独授权。恶意或死循环脚本仍可能占用资源，请仅授权信任来源。")
+        }
+        .alert("授予此能力？", isPresented: $showPermissionConfirm) {
+            Button("取消", role: .cancel) { pendingPermission = nil }
+            Button("授予", role: .destructive) {
+                if let permission = pendingPermission {
+                    appState.setPluginPermission(id: pluginID, permission: permission, granted: true)
+                }
+                pendingPermission = nil
+            }
+        } message: {
+            Text(pendingPermission?.detail ?? "")
         }
     }
 
@@ -343,8 +356,8 @@ private struct PluginDetailView: View {
                 Text("远程调度会向外部地址发起请求；脚本会在本机 JavaScriptCore 沙盒执行。请确认来源可信。")
             }
 
-            // 脚本执行授权：默认关闭，需用户显式开启；只对该插件的脚本工具生效。
-            if plugin.containsScriptTool {
+            // 脚本执行授权：默认关闭，需用户显式开启；覆盖工具脚本 / 钩子脚本 / 上下文脚本。
+            if plugin.containsAnyScript {
                 Section {
                     Toggle(isOn: Binding(
                         get: { plugin.scriptAuthorized },
@@ -361,8 +374,97 @@ private struct PluginDetailView: View {
                     .toggleStyle(.switch)
                 } header: { Text("脚本执行授权") } footer: {
                     Text(plugin.scriptAuthorized
-                         ? "已授权：该插件的脚本工具会在本机 JavaScriptCore 沙盒中运行。若脚本异常，可随时关闭。"
+                         ? "已授权：该插件的脚本会在本机 JavaScriptCore 沙盒中运行。若脚本异常，可随时关闭。"
                          : "默认关闭。脚本能进行本地计算，但无法访问网络、文件或系统 API；仍建议仅授权可信来源，避免死循环脚本占用资源。")
+                }
+            }
+
+            // P3：能力授权——清单声明的危险权限，默认不授予，逐项确认。
+            if !manifest.permissions.isEmpty {
+                Section {
+                    ForEach(manifest.permissions) { permission in
+                        Toggle(isOn: Binding(
+                            get: { plugin.hasPermission(permission) },
+                            set: { newValue in
+                                if newValue {
+                                    pendingPermission = permission
+                                    showPermissionConfirm = true
+                                } else {
+                                    appState.setPluginPermission(id: pluginID, permission: permission, granted: false)
+                                }
+                            }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(permission.title, systemImage: permission.icon)
+                                Text(permission.detail)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                    }
+                } header: { Text("能力授权") } footer: {
+                    Text("这些能力默认关闭。仅当你信任插件来源时再开启；脚本类能力还需先开启上方「允许执行脚本」。")
+                }
+            }
+
+            // P3：网络白名单域名展示。
+            if !manifest.networkDomains.isEmpty {
+                Section {
+                    ForEach(manifest.networkDomains, id: \.self) { domain in
+                        Label(domain, systemImage: "globe")
+                            .font(.caption)
+                    }
+                } header: { Text("网络白名单") } footer: {
+                    Text("脚本的网络访问仅能到达这些域名，其他地址会被拒绝。")
+                }
+            }
+
+            // P3：事件钩子列表。
+            if !manifest.hooks.isEmpty {
+                Section {
+                    ForEach(manifest.hooks) { hook in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Label(hook.event.title, systemImage: "bolt")
+                                Spacer()
+                                Text(hook.action.kind == .script ? "脚本" : "远程")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !hook.hookDescription.isEmpty {
+                                Text(hook.hookDescription)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: { Text("事件钩子 \(manifest.hooks.count)") } footer: {
+                    Text("钩子在对话的关键节点自动执行：可观察、改写消息或追加系统提示词。脚本钩子需先开启「允许执行脚本」。")
+                }
+            }
+
+            // P3：上下文提供者列表。
+            if !manifest.contextProviders.isEmpty {
+                Section {
+                    ForEach(manifest.contextProviders) { provider in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("@\(provider.trigger)")
+                                    .font(.body)
+                                    .foregroundStyle(Color.teal)
+                                Spacer()
+                                Text(provider.source == .script ? "脚本" : provider.source == .remote ? "远程" : "本地")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(provider.providerDescription.isEmpty ? provider.title : provider.providerDescription)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: { Text("上下文提供者 \(manifest.contextProviders.count)") } footer: {
+                    Text("在对话框输入 @ 即可选择插入其动态内容。")
                 }
             }
 

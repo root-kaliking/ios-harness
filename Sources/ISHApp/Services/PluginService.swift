@@ -17,6 +17,11 @@ enum PluginError: LocalizedError {
     case versionTooNew(String)
     case scriptTooLarge(String)
     case invalidScriptTimeout(String)
+    case duplicatePermission(String)
+    case invalidTrigger(String)
+    case duplicateTrigger(String)
+    case invalidDomain(String)
+    case invalidHook(String)
 
     var errorDescription: String? {
         switch self {
@@ -29,7 +34,7 @@ enum PluginError: LocalizedError {
         case .unsupportedLocalTool(let name):
             return "插件引用的本地工具「\(name)」无内置实现（可用：get_current_time、echo、word_count、json_format）。"
         case .invalidEndpoint(let value):
-            return "插件远程工具地址无效或不是 http/https：\(value)"
+            return "插件远程地址无效或不是 http/https：\(value)"
         case .invalidSchema(let name):
             return "工具「\(name)」的入参 JSON Schema 不是合法 JSON 对象。"
         case .tooLarge:
@@ -37,9 +42,19 @@ enum PluginError: LocalizedError {
         case .versionTooNew(let version):
             return "插件版本 \(version) 高于当前支持的清单版本 1。"
         case .scriptTooLarge(let name):
-            return "脚本工具「\(name)」的代码过大（上限 64 KB）。"
+            return "脚本「\(name)」的代码过大（上限 64 KB）。"
         case .invalidScriptTimeout(let name):
-            return "脚本工具「\(name)」的超时须在 1–60 秒之间。"
+            return "脚本「\(name)」的超时须在 1–60 秒之间。"
+        case .duplicatePermission(let value):
+            return "插件重复声明权限：\(value)"
+        case .invalidTrigger(let value):
+            return "上下文提供者触发词「\(value)」无效（限 1–24 位字母、数字、下划线）。"
+        case .duplicateTrigger(let value):
+            return "上下文提供者触发词重复：\(value)"
+        case .invalidDomain(let value):
+            return "网络白名单域名「\(value)」无效：只支持 host，不含协议与路径。"
+        case .invalidHook(let detail):
+            return "事件钩子配置无效：\(detail)"
         }
     }
 }
@@ -130,6 +145,79 @@ enum PluginService {
         for command in manifest.commands where command.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw PluginError.missingField("commands[].title")
         }
+
+        // P3：权限声明去重。
+        var seenPermissions = Set<PluginPermission>()
+        for permission in manifest.permissions {
+            guard seenPermissions.insert(permission).inserted else {
+                throw PluginError.duplicatePermission(permission.rawValue)
+            }
+        }
+
+        // P3：网络白名单域名需为合法 host（不含 scheme / 路径 / 通配）。
+        for domain in manifest.networkDomains {
+            let trimmed = domain.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  !trimmed.contains("/"),
+                  !trimmed.contains(":"),
+                  trimmed.contains("."),
+                  URL(string: "https://\(trimmed)")?.host != nil else {
+                throw PluginError.invalidDomain(domain)
+            }
+        }
+
+        // P3：钩子校验——脚本非空且大小/超时合规，远程地址合法。
+        for hook in manifest.hooks {
+            switch hook.action.kind {
+            case .script:
+                guard !hook.action.scriptCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginError.invalidHook("\(hook.event.rawValue) 的脚本代码为空")
+                }
+                guard hook.action.scriptCode.utf8.count <= PluginService.maxScriptBytes else {
+                    throw PluginError.invalidHook("\(hook.event.rawValue) 的脚本超过 64 KB")
+                }
+                guard hook.action.timeout >= 1, hook.action.timeout <= 60 else {
+                    throw PluginError.invalidHook("\(hook.event.rawValue) 的超时须为 1–60 秒")
+                }
+            case .remote:
+                let endpoint = hook.action.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
+                guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else {
+                    throw PluginError.invalidEndpoint(hook.action.remoteEndpoint)
+                }
+            }
+        }
+
+        // P3：上下文提供者校验——触发词合法且唯一，后端配置完整。
+        var seenTriggers = Set<String>()
+        for provider in manifest.contextProviders {
+            let trigger = provider.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_"))
+            guard !trigger.isEmpty, trigger.count <= 24,
+                  trigger.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+                throw PluginError.invalidTrigger(provider.trigger)
+            }
+            guard seenTriggers.insert(trigger).inserted else {
+                throw PluginError.duplicateTrigger(trigger)
+            }
+            switch provider.source {
+            case .local:
+                guard ["clipboard", "currentDate"].contains(provider.localKind) else {
+                    throw PluginError.invalidHook("上下文提供者 \(trigger) 的 localKind 无效（可用 clipboard、currentDate）")
+                }
+            case .script:
+                guard !provider.scriptCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginError.invalidHook("上下文提供者 \(trigger) 的脚本代码为空")
+                }
+                guard provider.scriptCode.utf8.count <= PluginService.maxScriptBytes else {
+                    throw PluginError.invalidHook("上下文提供者 \(trigger) 的脚本超过 64 KB")
+                }
+            case .remote:
+                let endpoint = provider.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
+                guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else {
+                    throw PluginError.invalidEndpoint(provider.remoteEndpoint)
+                }
+            }
+        }
     }
 
     // MARK: - 导出
@@ -210,8 +298,8 @@ enum PluginService {
             name: "实用工具集",
             version: "1.0",
             author: "ISH",
-            pluginDescription: "内置示例插件：提供字数统计、JSON 格式化两个本地工具，以及一个代码审查快捷指令。所有工具在设备本地运行，不访问网络。",
-            capabilities: [.localTool, .command],
+            pluginDescription: "内置示例插件：提供字数统计、JSON 格式化两个本地工具、一个代码审查快捷指令，以及 @clipboard 上下文提供者。所有能力在设备本地运行，不访问网络。",
+            capabilities: [.localTool, .command, .contextProvider],
             tools: [
                 ToolDefinition(
                     name: "word_count",
@@ -229,7 +317,19 @@ enum PluginService {
             commands: [
                 PromptTemplate(title: "审查并优化", content: "请审查以下代码，指出潜在问题并给出改进版本：\n", isBuiltIn: true)
             ],
-            promptSnippet: nil
+            promptSnippet: nil,
+            permissions: [],
+            networkDomains: [],
+            hooks: [],
+            contextProviders: [
+                ContextProviderDefinition(
+                    trigger: "clipboard",
+                    title: "剪贴板内容",
+                    providerDescription: "把当前剪贴板文本插入到对话中",
+                    source: .local,
+                    localKind: "clipboard"
+                )
+            ]
         )
     ]
 }
