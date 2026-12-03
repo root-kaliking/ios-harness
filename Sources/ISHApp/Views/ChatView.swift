@@ -590,6 +590,7 @@ private struct MessageBubble: View {
     /// P4：富结果按钮/表单点击后把文本填入输入框。
     var onInsertText: ((String) -> Void)?
     @ObservedObject private var synth = SpeechSynthesisService.shared
+    @Environment(\.ishUIStyle) private var uiStyle
 
     var body: some View {
         HStack(alignment: .top) {
@@ -753,10 +754,42 @@ private struct MessageBubble: View {
         }
     }
 
+    @ViewBuilder
     private var bubbleBackground: some View {
-        Group {
-            if message.role == .user {
-                Color.accentColor
+        if message.role == .user {
+            // 用户气泡保留强调色 + 白字，确保对比度；玻璃模式叠加高光描边。
+            Color.accentColor
+                .overlay {
+                    if uiStyle == .liquidGlass {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.55), Color.white.opacity(0.05)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1
+                            )
+                    }
+                }
+        } else {
+            // 助手气泡：经典用系统次级背景；玻璃模式用材质 + 高光描边 + 柔和阴影。
+            if uiStyle == .liquidGlass {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(.regularMaterial)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.06))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.7), Color.white.opacity(0.08), Color.black.opacity(0.06)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                }
             } else {
                 Color(uiColor: .secondarySystemBackground)
             }

@@ -27,7 +27,14 @@ struct SettingsView: View {
                         Text(theme.title).tag(theme)
                     }
                 }
-            } header: { Text("外观") }
+                Picker("界面风格", selection: $appState.uiStyle) {
+                    ForEach(UIStylePreference.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+            } header: { Text("外观") } footer: {
+                Text("「液态玻璃」使用材质与高光描边呈现通透质感；更改后立即生效。")
+            }
 
             Section {
                 NavigationLink {

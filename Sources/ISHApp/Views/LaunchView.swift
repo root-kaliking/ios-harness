@@ -6,17 +6,24 @@
 import SwiftUI
 
 /// 启动页：纯 SwiftUI 实现，无 storyboard 依赖。
-/// 短暂展示 Logo 后淡出到主界面 ContentView。
+/// 短暂展示 Logo 后：首次启动进入 UI 风格选择页，否则淡出到主界面 ContentView。
 struct LaunchView: View {
     @EnvironmentObject private var appState: AppState
+    /// true = 已过 Logo 阶段，进入「主界面 或 风格选择」。
     @State private var isActive = false
 
     var body: some View {
         ZStack {
             if isActive {
-                ContentView()
-                    .environmentObject(appState)
-                    .transition(.opacity)
+                if appState.hasChosenUIStyle {
+                    ContentView()
+                        .environmentObject(appState)
+                        .transition(.opacity)
+                } else {
+                    UIStyleChoiceView()
+                        .environmentObject(appState)
+                        .transition(.opacity)
+                }
             } else {
                 launchScreen
                     .transition(.opacity)

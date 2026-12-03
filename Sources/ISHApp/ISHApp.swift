@@ -19,6 +19,7 @@ struct ISHApp: App {
         WindowGroup {
             LaunchView()
                 .environmentObject(appState)
+                .environment(\.ishUIStyle, appState.uiStyle)
                 .preferredColorScheme(appState.colorScheme)
                 // URL Scheme：ish://new / chat?id= / share?text=&url=
                 .onOpenURL { url in

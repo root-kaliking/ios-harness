@@ -22,6 +22,37 @@ enum ThemePreference: String, CaseIterable, Identifiable {
     }
 }
 
+/// UI 风格偏好。首次启动时让用户二选一，之后可在设置里更改。
+/// - classic：系统原生列表/工具栏风格。
+/// - liquidGlass：液态玻璃观感（材质 + 高光描边 + 阴影），iOS 16+ 兼容实现。
+enum UIStylePreference: String, CaseIterable, Identifiable {
+    case classic
+    case liquidGlass
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .classic: return "经典 UI"
+        case .liquidGlass: return "液态玻璃"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .classic: return "熟悉的系统原生外观"
+        case .liquidGlass: return "通透、灵动的玻璃质感"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .classic: return "square.stack.3d.up.fill"
+        case .liquidGlass: return "sparkles"
+        }
+    }
+}
+
 /// 应用级共享状态。
 /// 数据源统一走 SessionStoring（iOS 17+ SwiftData / iOS 16 JSON 文件），
 /// 密钥仍存 Keychain，不进入 Store。
@@ -29,6 +60,19 @@ enum ThemePreference: String, CaseIterable, Identifiable {
 final class AppState: ObservableObject {
     @Published var theme: ThemePreference {
         didSet { UserDefaults.standard.set(theme.rawValue, forKey: Self.themeKey) }
+    }
+
+    /// UI 风格（经典 / 液态玻璃）。didSet 同时标记「已选择」，避免首启引导重复出现。
+    @Published var uiStyle: UIStylePreference {
+        didSet {
+            UserDefaults.standard.set(uiStyle.rawValue, forKey: Self.uiStyleKey)
+            UserDefaults.standard.set(true, forKey: Self.uiStyleChosenKey)
+        }
+    }
+
+    /// 用户是否已在首次启动选择过 UI 风格。
+    @Published var hasChosenUIStyle: Bool {
+        didSet { UserDefaults.standard.set(hasChosenUIStyle, forKey: Self.uiStyleChosenKey) }
     }
 
     @Published var sessions: [ChatSession] = []
@@ -161,6 +205,8 @@ final class AppState: ObservableObject {
 
     private let store: SessionStoring
     private static let themeKey = "ish.theme.preference"
+    private static let uiStyleKey = "ish.ui.style"
+    private static let uiStyleChosenKey = "ish.ui.style.chosen"
     private static let seededKey = "ish.data.seeded.v1"
     private static let contextPolicyKey = "ish.context.policy"
     private static let ledgerKey = "ish.usage.ledger"
@@ -174,6 +220,9 @@ final class AppState: ObservableObject {
         self.store = store ?? StoreFactory.makeStore()
         let raw = UserDefaults.standard.string(forKey: Self.themeKey) ?? ""
         self.theme = ThemePreference(rawValue: raw) ?? .system
+        let styleRaw = UserDefaults.standard.string(forKey: Self.uiStyleKey) ?? ""
+        self.uiStyle = UIStylePreference(rawValue: styleRaw) ?? .classic
+        self.hasChosenUIStyle = UserDefaults.standard.bool(forKey: Self.uiStyleChosenKey)
         let policyRaw = UserDefaults.standard.string(forKey: Self.contextPolicyKey) ?? ""
         self.contextPolicy = ContextPolicy(rawValue: policyRaw) ?? .balanced
         self.usageLedger = Self.loadJSON(UsageLedger.self, key: Self.ledgerKey) ?? .zero

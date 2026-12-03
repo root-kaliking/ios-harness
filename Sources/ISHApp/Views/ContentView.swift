@@ -41,6 +41,8 @@ struct ContentView: View {
                 Label("设置", systemImage: "gearshape")
             }
         }
+        // 液态玻璃风格下给标签栏加半透明材质背景。
+        .ishGlassTabBar()
         .task {
             // 进入主界面即触发一次（内部有 24h 节流），随后每小时检查一次。
             await appState.refreshPricesIfNeeded()
