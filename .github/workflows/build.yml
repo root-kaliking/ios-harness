@@ -23,8 +23,9 @@ env:
 
 jobs:
   build:
-    # macos-14 已从 GitHub 托管镜像退役；macos-15 是当前公开仓库免费可用的稳定标签。
-    runs-on: macos-15
+    # macos-26 镜像默认带 Xcode 26（iOS 26 SDK），用于验证 iOS 26 工具链兼容性。
+    # 若公开仓库无法使用 macos-26，回退 macos-15 + 手动 select Xcode 26。
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
