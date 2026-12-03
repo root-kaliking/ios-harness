@@ -57,7 +57,7 @@ jobs:
               from: 2.4.1
             WasmKit:
               url: https://github.com/swiftwasm/WasmKit.git
-              exact: 0.2.0
+              tag: 0.2.0
           settingGroups:
             Unsigned:
               base:

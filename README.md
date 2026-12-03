@@ -122,6 +122,25 @@ CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-15`）上用
 - **风险提示**：远程工具会向外部主机发起请求并携带模型生成的参数。工具列表页与详情页均有显著警告，执行结果在对话中可审阅。请仅配置可信主机，切勿指向可执行任意命令的公开服务。
 - **开关生效**：只有「启用」的工具才会加入 `tools` 声明；关闭的工具不会暴露给模型。
 
+## 插件系统说明
+
+ISH 的插件是**声明式清单**（`ish-plugin` JSON，纯数据），不含可执行代码实体；插件贡献在读取时按会话作用域动态合并，卸载零副作用。分五个能力层级递进：
+
+- **P0 声明式插件**：清单可贡献本地工具（引用内置 `ToolExecutor` 注册表）、远程工具（HTTP 调度）、快捷指令模板与系统提示词片段。支持随 App 内置、本地 JSON/文件导入、`ish://plugin` 链接安装；按 `manifest.id` 去重升级，会话级可单独开关。
+- **P1 在线市场**：`data/plugin_index.json` 索引随 App 发布并缓存，App 启动/每小时检查更新（24h 节流）；在线条目内嵌完整清单，安装前展示能力声明。
+- **P2 脚本工具**：`source: script` 的工具在 JavaScriptCore 独立沙盒执行，约定全局 `run(args)`。基础桥接 `ish.log/now/uuid/base64Encode/base64Decode`；**默认不授权**，须在插件详情显式开启。主 App 用 JIT entitlement（`dynamic-codesigning`）声明，TrollStore 开启 JIT 后 JSCore 走 JIT，否则自动降级解释器，功能不受影响。
+- **P3 能力扩展（Hooks / 上下文 / 权限）**：
+  - **事件钩子**：`hooks` 声明在 `on_session_create / on_user_message / on_before_request / on_tool_result / on_assistant_message / on_error` 六个节点执行，可纯观察、返回 `replace` 改写文本，或返回 `appendSystem` 追加系统提示词。后端为脚本或远程 HTTP。
+  - **上下文提供者**：`contextProviders` 声明 `@trigger`，对话框输入 `@` 可插入剪贴板、日期、脚本或远程返回的动态内容（以引用块标注来源）。内置 `@clipboard`、`@date`。
+  - **能力权限**：`permissions`（沙箱文件 `file_system` / 网络 `network` + `networkDomains` 白名单 / 剪贴板 / 分享 / 偏好存储）默认全部关闭，安装后逐项授权；脚本桥接按已授予集合注入 `ish.fs/net/clipboard/share/defaults`，未授权函数不存在。
+- **P4 富结果 / MCP / 服务共享**：
+  - **富工具结果**：脚本/远程工具返回含 `ishRich` 的 JSON（或直写 `{type: cards|table|form}`），UI 渲染为卡片/表格/表单，按钮与表单提交把文本回填输入框由用户确认，纯文本 `modelText` 仍回填模型。
+  - **MCP 工具**：`source: mcp` 通过 JSON-RPC 2.0 `tools/call` 调用外部 MCP Server（Streamable HTTP，支持 SSE 响应），端点/请求头复用远程字段，`mcpToolName` 指定远端工具名。
+  - **插件服务**：`services` 暴露可复用服务，其他插件脚本用 `ish.service.call(name, argsJSON)` 跨插件调用，调用深度上限 4 层防递归；脚本类服务需授权。
+- **P5 WASM 运行时**：`source: wasm` 用 WasmKit 在隔离线性内存执行 WebAssembly 模块（Rust/Go/AssemblyScript 编译产物），`wasmBase64` 内联模块、`wasmExportName` 指定导出函数。**ISH WASM ABI**：模块导出 `memory` 与目标函数，签名 `(ptr:i32, len:i32) -> i64`（高 32 位结果指针、低 32 位长度）；可选导出 `allocate(size)->i32` 分配输入缓冲，否则写入 offset 0；可选导入 `env.log(ptr,len)` 输出日志。WASM 无文件/网络能力，同样纳入脚本执行授权。
+
+- **安全模型**：脚本/WASM 默认不授权，能力权限逐项开启，网络请求限定白名单域名；恶意或死循环代码仍可能占用后台线程至超时，**只导入可信来源**。所有执行结果在对话中可审阅。
+
 ## 会话增强说明
 
 - **代码块复制**：通过 MarkdownUI 的 `markdownBlockStyle(\.codeBlock)` 自定义渲染，代码块顶部显示语言标签与「复制」按钮，复制内容为原始代码文本。
