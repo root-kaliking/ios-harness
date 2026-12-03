@@ -139,6 +139,14 @@ enum PluginService {
                 guard tool.scriptTimeout >= 1, tool.scriptTimeout <= 60 else {
                     throw PluginError.invalidScriptTimeout(name)
                 }
+            case .mcp:
+                let endpoint = tool.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
+                guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else {
+                    throw PluginError.invalidEndpoint(tool.remoteEndpoint)
+                }
+                guard !tool.mcpToolName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginError.missingField("tools[].mcpToolName")
+                }
             }
         }
 
@@ -215,6 +223,34 @@ enum PluginService {
                 let endpoint = provider.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
                 guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else {
                     throw PluginError.invalidEndpoint(provider.remoteEndpoint)
+                }
+            }
+        }
+
+        // P4：服务校验——名字唯一，后端配置完整。
+        var seenServices = Set<String>()
+        for service in manifest.services {
+            let name = service.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw PluginError.missingField("services[].name") }
+            guard seenServices.insert(name).inserted else {
+                throw PluginError.invalidHook("服务名重复：\(name)")
+            }
+            switch service.source {
+            case .local:
+                guard ["echo", "uppercase"].contains(service.localKind) else {
+                    throw PluginError.invalidHook("服务 \(name) 的 localKind 无效（可用 echo、uppercase）")
+                }
+            case .script:
+                guard !service.scriptCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginError.invalidHook("服务 \(name) 的脚本代码为空")
+                }
+                guard service.scriptCode.utf8.count <= PluginService.maxScriptBytes else {
+                    throw PluginError.invalidHook("服务 \(name) 的脚本超过 64 KB")
+                }
+            case .remote:
+                let endpoint = service.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
+                guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else {
+                    throw PluginError.invalidEndpoint(service.remoteEndpoint)
                 }
             }
         }

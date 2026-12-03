@@ -270,7 +270,11 @@ struct ChatView: View {
             isStreaming: isStreaming(message),
             branch: branch,
             onSwitchBranch: switchAction,
-            highlighted: highlightedMessageID == message.id
+            highlighted: highlightedMessageID == message.id,
+            onInsertText: { text in
+                inputText = inputText.isEmpty ? text : inputText + "\n" + text
+                isInputFocused = true
+            }
         )
     }
 
@@ -583,6 +587,8 @@ private struct MessageBubble: View {
     let branch: BranchContext?
     let onSwitchBranch: ((Int) -> Void)?
     var highlighted: Bool = false
+    /// P4：富结果按钮/表单点击后把文本填入输入框。
+    var onInsertText: ((String) -> Void)?
     @ObservedObject private var synth = SpeechSynthesisService.shared
 
     var body: some View {
@@ -669,9 +675,9 @@ private struct MessageBubble: View {
         .accessibilityLabel("回复分支 \(branch.index + 1) / \(branch.count)")
     }
 
-    /// 工具结果卡片。展示工具名、状态与返回内容，供用户审阅远程调度结果。
+    /// 工具结果卡片。展示工具名、状态与返回内容；P4 支持富结果（卡片/表格/表单）。
     private var toolCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Label {
                 Text(message.toolName ?? "工具")
                     .font(.caption.weight(.semibold))
@@ -680,10 +686,16 @@ private struct MessageBubble: View {
             }
             .foregroundStyle(.orange)
 
-            Text(message.content)
-                .font(.footnote.monospaced())
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if let rich = message.toolRichContent {
+                RichToolResultView(content: rich) { text in
+                    onInsertText?(text)
+                }
+            } else {
+                Text(message.content)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

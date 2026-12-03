@@ -14,6 +14,7 @@ enum PluginCapability: String, Codable, CaseIterable, Identifiable, Sendable {
     case command = "command"
     case hook = "hook"
     case contextProvider = "context_provider"
+    case service = "service"
 
     var id: String { rawValue }
 
@@ -26,6 +27,7 @@ enum PluginCapability: String, Codable, CaseIterable, Identifiable, Sendable {
         case .command: return "快捷指令"
         case .hook: return "事件钩子"
         case .contextProvider: return "上下文提供者"
+        case .service: return "可复用服务"
         }
     }
 }
@@ -238,6 +240,62 @@ struct ContextProviderDefinition: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// P4：插件暴露的可复用服务。其他插件可通过 ish.service.call(name, args) 调用，
+/// 实现插件间能力组合（一个插件的脚本复用另一个插件的服务）。
+struct PluginServiceDefinition: Codable, Hashable, Sendable, Identifiable {
+    let id: UUID
+    /// 服务名（全局唯一，调用方按名查找）。
+    var name: String
+    var serviceDescription: String
+    var source: ContextProviderSource  // .local / .script / .remote
+    /// source == .local 时引用的内置服务名。
+    var localKind: String
+    var scriptCode: String
+    var remoteEndpoint: String
+    var remoteHeaders: [String: String]
+    var timeout: TimeInterval
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, serviceDescription, source, localKind
+        case scriptCode, remoteEndpoint, remoteHeaders, timeout
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String = "",
+        serviceDescription: String = "",
+        source: ContextProviderSource = .script,
+        localKind: String = "",
+        scriptCode: String = "",
+        remoteEndpoint: String = "",
+        remoteHeaders: [String: String] = [:],
+        timeout: TimeInterval = 5
+    ) {
+        self.id = id
+        self.name = name
+        self.serviceDescription = serviceDescription
+        self.source = source
+        self.localKind = localKind
+        self.scriptCode = scriptCode
+        self.remoteEndpoint = remoteEndpoint
+        self.remoteHeaders = remoteHeaders
+        self.timeout = timeout
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        serviceDescription = try c.decodeIfPresent(String.self, forKey: .serviceDescription) ?? ""
+        source = try c.decodeIfPresent(ContextProviderSource.self, forKey: .source) ?? .script
+        localKind = try c.decodeIfPresent(String.self, forKey: .localKind) ?? ""
+        scriptCode = try c.decodeIfPresent(String.self, forKey: .scriptCode) ?? ""
+        remoteEndpoint = try c.decodeIfPresent(String.self, forKey: .remoteEndpoint) ?? ""
+        remoteHeaders = try c.decodeIfPresent([String: String].self, forKey: .remoteHeaders) ?? [:]
+        timeout = try c.decodeIfPresent(TimeInterval.self, forKey: .timeout) ?? 5
+    }
+}
+
 /// 传给钩子的上下文快照，脚本/远程端点据此决定行为。
 struct PluginHookContext: Codable, Sendable {
     var event: PluginHookEvent
@@ -296,11 +354,13 @@ struct PluginManifest: Identifiable, Codable, Hashable, Sendable {
     var hooks: [PluginHook]
     /// P3：上下文提供者，用户在输入框以 @trigger 插入动态内容。
     var contextProviders: [ContextProviderDefinition]
+    /// P4：插件暴露的可复用服务，供其他插件脚本调用。
+    var services: [PluginServiceDefinition]
 
     enum CodingKeys: String, CodingKey {
         case id, name, version, author, pluginDescription
         case capabilities, tools, commands, promptSnippet
-        case permissions, networkDomains, hooks, contextProviders
+        case permissions, networkDomains, hooks, contextProviders, services
     }
 
     init(
@@ -316,7 +376,8 @@ struct PluginManifest: Identifiable, Codable, Hashable, Sendable {
         permissions: [PluginPermission] = [],
         networkDomains: [String] = [],
         hooks: [PluginHook] = [],
-        contextProviders: [ContextProviderDefinition] = []
+        contextProviders: [ContextProviderDefinition] = [],
+        services: [PluginServiceDefinition] = []
     ) {
         self.id = id
         self.name = name
@@ -331,6 +392,7 @@ struct PluginManifest: Identifiable, Codable, Hashable, Sendable {
         self.networkDomains = networkDomains
         self.hooks = hooks
         self.contextProviders = contextProviders
+        self.services = services
     }
 
     /// 自定义解码：所有字段缺失时用安全默认值，保证第三方清单缺字段也能导入。
@@ -349,6 +411,7 @@ struct PluginManifest: Identifiable, Codable, Hashable, Sendable {
         networkDomains = try c.decodeIfPresent([String].self, forKey: .networkDomains) ?? []
         hooks = try c.decodeIfPresent([PluginHook].self, forKey: .hooks) ?? []
         contextProviders = try c.decodeIfPresent([ContextProviderDefinition].self, forKey: .contextProviders) ?? []
+        services = try c.decodeIfPresent([PluginServiceDefinition].self, forKey: .services) ?? []
     }
 
     /// 实际声明的能力：若清单未显式填写，按贡献内容推断，避免导入后能力展示为空。
@@ -362,6 +425,7 @@ struct PluginManifest: Identifiable, Codable, Hashable, Sendable {
         if !commands.isEmpty { result.append(.command) }
         if !hooks.isEmpty { result.append(.hook) }
         if !contextProviders.isEmpty { result.append(.contextProvider) }
+        if !services.isEmpty { result.append(.service) }
         return result
     }
 }
@@ -389,6 +453,7 @@ struct InstalledPlugin: Identifiable, Codable, Hashable, Sendable {
         containsScriptTool
             || manifest.hooks.contains { $0.action.kind == .script }
             || manifest.contextProviders.contains { $0.source == .script }
+            || manifest.services.contains { $0.source == .script }
     }
 
     /// 是否已授予某项能力。

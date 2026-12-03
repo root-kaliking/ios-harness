@@ -5,11 +5,13 @@
 
 import Foundation
 
-/// 工具执行来源。local 由 App 内置执行器处理，remote 通过 HTTP 调度外部主机。
+/// 工具执行来源。local 由 App 内置执行器处理，remote 通过 HTTP 调度外部主机，
+/// script 在 JSCore 沙盒执行，mcp 由 P4 的 MCP 客户端调用外部 MCP Server。
 enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case local
     case remote
     case script
+    case mcp
 
     var id: String { rawValue }
 
@@ -18,6 +20,7 @@ enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
         case .local: return "本地工具"
         case .remote: return "远程调度"
         case .script: return "脚本"
+        case .mcp: return "MCP 工具"
         }
     }
 }
@@ -60,6 +63,10 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     /// 脚本执行超时（秒），防止死循环占用线程。
     var scriptTimeout: TimeInterval
 
+    // MARK: - MCP 工具配置（仅 source == .mcp 时生效）
+    /// MCP Server 上实际的工具名（本地 name 可与之不同，避免与其他插件冲突）。
+    var mcpToolName: String
+
     init(
         id: UUID = UUID(),
         name: String = "",
@@ -72,7 +79,8 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         remoteHeaders: [String: String] = [:],
         remoteTimeout: TimeInterval = 30,
         scriptCode: String = "",
-        scriptTimeout: TimeInterval = 5
+        scriptTimeout: TimeInterval = 5,
+        mcpToolName: String = ""
     ) {
         self.id = id
         self.name = name
@@ -86,6 +94,7 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         self.remoteTimeout = remoteTimeout
         self.scriptCode = scriptCode
         self.scriptTimeout = scriptTimeout
+        self.mcpToolName = mcpToolName
     }
 
     /// 自定义解码：远程调度字段为后加字段，旧版本 data 缺失时用默认值填充，
@@ -93,7 +102,7 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, toolDescription, source, parametersSchema, isEnabled
         case remoteEndpoint, remoteMethod, remoteHeaders, remoteTimeout
-        case scriptCode, scriptTimeout
+        case scriptCode, scriptTimeout, mcpToolName
     }
 
     init(from decoder: Decoder) throws {
@@ -110,5 +119,6 @@ struct ToolDefinition: Identifiable, Codable, Hashable, Sendable {
         remoteTimeout = try c.decodeIfPresent(TimeInterval.self, forKey: .remoteTimeout) ?? 30
         scriptCode = try c.decodeIfPresent(String.self, forKey: .scriptCode) ?? ""
         scriptTimeout = try c.decodeIfPresent(TimeInterval.self, forKey: .scriptTimeout) ?? 5
+        mcpToolName = try c.decodeIfPresent(String.self, forKey: .mcpToolName) ?? ""
     }
 }

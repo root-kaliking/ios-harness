@@ -1,10 +1,10 @@
 {
   "id": "com.kaliking.ish.example.textkit",
   "name": "文本工具箱（示例）",
-  "version": "2.0",
+  "version": "3.0",
   "author": "ISH Contributors",
-  "pluginDescription": "示例插件：演示本地工具、快捷指令、事件钩子与上下文提供者的完整写法。含一个脚本钩子（需授权脚本执行）与一个剪贴板上下文提供者。请仅导入信任来源的清单。",
-  "capabilities": ["local_tool", "command", "hook", "context_provider"],
+  "pluginDescription": "示例插件：演示本地工具、快捷指令、事件钩子、上下文提供者、MCP 工具与可复用服务。含脚本内容（需授权脚本执行）。请仅导入信任来源的清单。",
+  "capabilities": ["local_tool", "command", "hook", "context_provider", "service"],
   "tools": [
     {
       "id": "A1B2C3D4-0001-4000-8000-000000000001",
@@ -16,11 +16,25 @@
     },
     {
       "id": "A1B2C3D4-0002-4000-8000-000000000002",
-      "name": "json_format",
-      "toolDescription": "格式化 JSON 字符串为易读形式。参数 json 为 JSON 文本。",
-      "source": "local",
-      "parametersSchema": "{\"type\":\"object\",\"properties\":{\"json\":{\"type\":\"string\",\"description\":\"JSON 文本\"}},\"required\":[\"json\"]}",
-      "isEnabled": true
+      "name": "search_cards",
+      "toolDescription": "示例富结果工具：返回一组卡片供 UI 渲染。参数 query 为搜索词。",
+      "source": "script",
+      "parametersSchema": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "isEnabled": true,
+      "scriptCode": "function run(args) { return JSON.stringify({ modelText: '找到 2 条结果', ishRich: { type: 'cards', title: '搜索：' + args.query, cards: [ { title: '结果一', body: '第一条内容' }, { title: '结果二', body: '第二条内容', actionLabel: '追问', actionText: '详细说明结果二' } ] } }); }",
+      "scriptTimeout": 5
+    },
+    {
+      "id": "A1B2C3D4-0006-4000-8000-000000000006",
+      "name": "remote_search",
+      "toolDescription": "示例 MCP 工具：调用外部 MCP Server 的 search 工具。",
+      "source": "mcp",
+      "parametersSchema": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "isEnabled": true,
+      "remoteEndpoint": "https://your-mcp-server.example.com/mcp",
+      "mcpToolName": "search",
+      "remoteHeaders": {},
+      "remoteTimeout": 30
     }
   ],
   "commands": [
@@ -54,6 +68,16 @@
       "providerDescription": "把当前剪贴板文本插入到对话中",
       "source": "local",
       "localKind": "clipboard",
+      "timeout": 5
+    }
+  ],
+  "services": [
+    {
+      "id": "A1B2C3D4-0007-4000-8000-000000000007",
+      "name": "ish.example.uppercase",
+      "serviceDescription": "把 text 转大写，供其他插件脚本通过 ish.service.call 复用。",
+      "source": "local",
+      "localKind": "uppercase",
       "timeout": 5
     }
   ]

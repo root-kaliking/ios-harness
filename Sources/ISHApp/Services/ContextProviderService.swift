@@ -78,7 +78,7 @@ enum ContextProviderService {
         case .local:
             raw = localContent(provider.localKind)
         case .script:
-            raw = await scriptContent(provider: provider, plugin: plugin, query: query)
+            raw = await scriptContent(provider: provider, plugin: plugin, query: query, appState: appState)
         case .remote:
             raw = await remoteContent(provider: provider, query: query)
         }
@@ -111,17 +111,32 @@ enum ContextProviderService {
         }
     }
 
+    @MainActor
     private static func scriptContent(
         provider: ContextProviderDefinition,
         plugin: InstalledPlugin?,
-        query: String
+        query: String,
+        appState: AppState
     ) async -> String {
         guard let plugin else { return "" }
         let config = ScriptBridgeConfig(
             grantedPermissions: Set(plugin.grantedPermissions),
             networkDomains: Set(plugin.manifest.networkDomains),
             sandboxDirectory: PluginHookService.sandboxDirectory(for: plugin),
-            pluginID: plugin.manifest.id
+            pluginID: plugin.manifest.id,
+            serviceCallHandler: { name, serviceArgs in
+                let box = SyncStringBox()
+                let semaphore = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async {
+                    let value = PluginServiceRegistry.callSync(
+                        name: name, arguments: serviceArgs, sessionID: nil, appState: appState
+                    )
+                    box.set(value)
+                    semaphore.signal()
+                }
+                _ = semaphore.wait(timeout: .now() + 30)
+                return box.get() ?? "服务调用失败。"
+            }
         )
         do {
             return try await JSScriptExecutor.execute(

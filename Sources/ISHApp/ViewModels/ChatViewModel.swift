@@ -401,7 +401,8 @@ final class ChatViewModel: ObservableObject {
                             content: finalContent,
                             branchID: branchID,
                             toolCallID: result.callID,
-                            toolName: result.name
+                            toolName: result.name,
+                            toolRichContent: result.richContent
                         ))
                     }
                     self.activeToolName = nil

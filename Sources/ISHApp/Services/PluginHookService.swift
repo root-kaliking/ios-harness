@@ -63,7 +63,7 @@ enum PluginHookService {
                 let output: String
                 switch hook.action.kind {
                 case .script:
-                    output = try await executeScriptHook(plugin: plugin, hook: hook, context: currentContext)
+                    output = try await executeScriptHook(plugin: plugin, hook: hook, context: currentContext, appState: appState)
                 case .remote:
                     output = try await executeRemoteHook(plugin: plugin, hook: hook, context: currentContext)
                 }
@@ -87,10 +87,12 @@ enum PluginHookService {
 
     // MARK: - 执行后端
 
+    @MainActor
     private static func executeScriptHook(
         plugin: InstalledPlugin,
         hook: PluginHook,
-        context: PluginHookContext
+        context: PluginHookContext,
+        appState: AppState
     ) async throws -> String {
         let args = hookContextDictionary(context)
         let sandbox = sandboxDirectory(for: plugin)
@@ -98,7 +100,21 @@ enum PluginHookService {
             grantedPermissions: Set(plugin.grantedPermissions),
             networkDomains: Set(plugin.manifest.networkDomains),
             sandboxDirectory: sandbox,
-            pluginID: plugin.manifest.id
+            pluginID: plugin.manifest.id,
+            serviceCallHandler: { name, serviceArgs in
+                // 脚本在后台线程同步调用，转主线程 async 执行并等待。
+                let semaphore = DispatchSemaphore(value: 0)
+                let box = SyncStringBox()
+                DispatchQueue.main.async {
+                    let value = PluginServiceRegistry.callSync(
+                        name: name, arguments: serviceArgs, sessionID: nil, appState: appState
+                    )
+                    box.set(value)
+                    semaphore.signal()
+                }
+                _ = semaphore.wait(timeout: .now() + 30)
+                return box.get() ?? "服务调用失败。"
+            }
         )
         return try await JSScriptExecutor.execute(
             code: hook.action.scriptCode,

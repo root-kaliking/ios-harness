@@ -478,7 +478,7 @@ private struct PluginDetailView: View {
                                 Spacer()
                                 Text(tool.source.title)
                                     .font(.caption2)
-                                    .foregroundStyle(tool.source == .script ? .orange : .secondary)
+                                    .foregroundStyle(tool.source == .script ? .orange : tool.source == .mcp ? .teal : .secondary)
                             }
                             Text(tool.toolDescription)
                                 .font(.caption)
@@ -501,6 +501,30 @@ private struct PluginDetailView: View {
                         }
                     }
                 } header: { Text("快捷指令 \(manifest.commands.count)") }
+            }
+
+            // P4：可复用服务列表。
+            if !manifest.services.isEmpty {
+                Section {
+                    ForEach(manifest.services) { service in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(service.name)
+                                    .font(.body)
+                                    .foregroundStyle(Color.indigo)
+                                Spacer()
+                                Text(service.source == .script ? "脚本" : service.source == .remote ? "远程" : "本地")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(service.serviceDescription.isEmpty ? "可被其他插件脚本通过 ish.service.call 调用" : service.serviceDescription)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: { Text("可复用服务 \(manifest.services.count)") } footer: {
+                    Text("这些服务可被其他插件的脚本调用，实现插件间能力组合。脚本类服务需先开启「允许执行脚本」。")
+                }
             }
 
             if let snippet = manifest.promptSnippet, !snippet.isEmpty {

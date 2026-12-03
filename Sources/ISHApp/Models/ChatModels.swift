@@ -27,12 +27,55 @@ struct ToolCall: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// 富工具结果中的一张卡片。actionText 点击后填入输入框，供用户一键发起后续操作。
+struct RichCard: Codable, Hashable, Sendable {
+    var title: String
+    var subtitle: String?
+    var body: String?
+    var actionLabel: String?
+    var actionText: String?
+}
+
+/// 富工具结果中的表格。
+struct RichTable: Codable, Hashable, Sendable {
+    var headers: [String]
+    var rows: [[String]]
+}
+
+/// 富工具结果中的表单字段。
+struct RichFormField: Codable, Hashable, Sendable {
+    var key: String
+    var label: String
+    var placeholder: String?
+    var defaultValue: String?
+}
+
+/// 富工具结果中的表单。提交时用字段值替换 actionTemplate 中的 {{key}} 生成文本。
+struct RichForm: Codable, Hashable, Sendable {
+    var title: String
+    var fields: [RichFormField]
+    var submitLabel: String?
+    var actionTemplate: String
+}
+
+/// 富工具结果载荷。工具脚本/远程端点返回含 ishRich 的 JSON 时解析为此结构，
+/// UI 渲染为卡片/表格/表单，纯文本 content 仍回填给模型。
+struct RichToolContent: Codable, Hashable, Sendable {
+    var type: String  // cards | table | form
+    var title: String?
+    var cards: [RichCard]?
+    var table: RichTable?
+    var form: RichForm?
+}
+
 /// 工具执行结果。以 role=.tool 消息回填给模型，isError 让模型知道调用失败。
+/// P4：richContent 可选，供 UI 渲染富结果，不影响回填给模型的纯文本 content。
 struct ToolResult: Codable, Hashable, Sendable {
     var callID: String
     var name: String
     var content: String
     var isError: Bool
+    var richContent: RichToolContent?
 }
 
 /// 随用户消息发送的图片附件。以原始字节持久化，请求时按协议编码为 base64。
@@ -69,6 +112,8 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var imageAttachments: [ImageAttachment]?
     /// 该 assistant 回复消耗的 token；可选以兼容旧数据。
     var usage: TokenUsage?
+    /// P4：工具消息的富结果载荷；可选以兼容旧数据。
+    var toolRichContent: RichToolContent?
 
     init(
         id: UUID = UUID(),
@@ -81,7 +126,8 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         toolCallID: String? = nil,
         toolName: String? = nil,
         imageAttachments: [ImageAttachment]? = nil,
-        usage: TokenUsage? = nil
+        usage: TokenUsage? = nil,
+        toolRichContent: RichToolContent? = nil
     ) {
         self.id = id
         self.role = role
@@ -94,6 +140,7 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         self.toolName = toolName
         self.imageAttachments = imageAttachments
         self.usage = usage
+        self.toolRichContent = toolRichContent
     }
 }
 

@@ -39,6 +39,7 @@ enum ToolExecutionError: LocalizedError {
 /// 风险提示：远程调度会访问外部主机，执行细节会写入 tool 消息内容供用户审阅。
 enum ToolExecutor {
     /// 执行一次工具调用。纯异步、无 MainActor 约束，可在 ViewModel 的 Task 中 await。
+    /// P4：脚本/远程工具可按约定返回富结果 JSON，解析后供 UI 渲染卡片/表格/表单。
     static func execute(_ call: ToolCall, tool: ToolDefinition) async -> ToolResult {
         let result: String
         let isError: Bool
@@ -58,12 +59,29 @@ enum ToolExecutor {
                     timeout: tool.scriptTimeout
                 )
                 isError = false
+            case .mcp:
+                result = try await executeMCP(call, tool: tool)
+                isError = false
             }
         } catch {
             result = "工具执行失败：\(error.localizedDescription)"
             isError = true
         }
-        return ToolResult(callID: call.id, name: call.name, content: result, isError: isError)
+
+        // P4：富结果解析——成功执行且输出符合富结果约定时拆分 modelText / rich。
+        var finalContent = result
+        var rich: RichToolContent?
+        if !isError, let parsed = RichResultParser.parse(result) {
+            finalContent = parsed.modelText
+            rich = parsed.rich
+        }
+        return ToolResult(
+            callID: call.id,
+            name: call.name,
+            content: finalContent,
+            isError: isError,
+            richContent: rich
+        )
     }
 
     // MARK: - 本地工具注册表
@@ -174,6 +192,19 @@ enum ToolExecutor {
             return String(text.prefix(16_000))
         }
         return String((String(data: data, encoding: .utf8) ?? "").prefix(16_000))
+    }
+
+    // MARK: - MCP 工具调用
+
+    private static func executeMCP(_ call: ToolCall, tool: ToolDefinition) async throws -> String {
+        let args = parseArguments(call.arguments)
+        return try await MCPClient.callTool(
+            endpoint: tool.remoteEndpoint,
+            toolName: tool.mcpToolName.isEmpty ? call.name : tool.mcpToolName,
+            arguments: args,
+            headers: tool.remoteHeaders,
+            timeout: tool.remoteTimeout
+        )
     }
 
     // MARK: - 参数解析

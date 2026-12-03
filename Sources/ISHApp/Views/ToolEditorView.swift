@@ -106,9 +106,13 @@ private struct ToolDraftView: View {
 
     private var isValid: Bool {
         guard !draft.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        if draft.source == .remote {
+        if draft.source == .remote || draft.source == .mcp {
             let endpoint = draft.remoteEndpoint.trimmingCharacters(in: .whitespaces).lowercased()
-            return endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://")
+            guard endpoint.hasPrefix("http://") || endpoint.hasPrefix("https://") else { return false }
+            if draft.source == .mcp {
+                return !draft.mcpToolName.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+            return true
         }
         return true
     }
@@ -220,6 +224,35 @@ private struct ToolDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } header: { Text("脚本说明") }
+            }
+
+            if tool.source == .mcp {
+                Section {
+                    TextField("MCP Server 地址（https://…）", text: $tool.remoteEndpoint)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                    TextField("远端工具名", text: $tool.mcpToolName)
+                        .textInputAutocapitalization(.never)
+                    Stepper("超时 \(Int(tool.remoteTimeout)) 秒", value: $tool.remoteTimeout, in: 5...300, step: 5)
+                } header: { Text("MCP 工具") } footer: {
+                    Text("通过 JSON-RPC 2.0 的 tools/call 调用外部 MCP Server。请求头可在下方配置（用于 Authorization 等）。")
+                }
+
+                Section {
+                    ForEach(Array(tool.remoteHeaders.keys.sorted()), id: \.self) { key in
+                        HStack {
+                            Text(key).font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            TextField("值", text: Binding(
+                                get: { tool.remoteHeaders[key] ?? "" },
+                                set: { tool.remoteHeaders[key] = $0 }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 160)
+                        }
+                    }
+                    Button { addHeader() } label: { Label("添加请求头", systemImage: "plus") }
+                } header: { Text("自定义请求头") }
             }
         }
         .navigationTitle("工具详情")

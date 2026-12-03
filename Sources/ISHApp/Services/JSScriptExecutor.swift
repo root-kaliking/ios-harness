@@ -18,6 +18,8 @@ struct ScriptBridgeConfig {
     var pluginID: String = ""
     /// 脚本发起系统分享时的回调（在主线程执行）。
     var shareHandler: ((String) -> Void)?
+    /// P4：脚本调用其他插件服务的桥接 (服务名, 参数字典) -> 结果字符串。
+    var serviceCallHandler: ((String, [String: Any]) -> String)?
 }
 
 /// 脚本桥接通知：share 能力触发时广播，App 层监听后弹出系统分享面板。
@@ -224,6 +226,14 @@ enum JSScriptExecutor {
             bridge.setObject(defaults, forKeyedSubscript: NSString(string: "defaults"))
         }
 
+        // P4 service：ish.service.call(name, argsJSON) —— 跨插件服务复用。
+        // 服务调用不占用额外权限，但要求服务提供方已授权（由注册表判定）。
+        if let serviceHandler = config.serviceCallHandler {
+            let service = JSValue(newObjectIn: context)!
+            service.setObject(makeServiceCallFunction(context: context, handler: serviceHandler), forKeyedSubscript: NSString(string: "call"))
+            bridge.setObject(service, forKeyedSubscript: NSString(string: "service"))
+        }
+
         // JSContext 的下标 key 要求 NSObjectProtocol，用 NSString 而非 Swift String as NSCopying。
         context.setObject(bridge, forKeyedSubscript: NSString(string: "ish"))
     }
@@ -387,6 +397,24 @@ enum JSScriptExecutor {
             guard !key.isEmpty else { return false }
             defaultsSuite(config: config)?.set(value, forKey: key)
             return true
+        }, in: context)
+    }
+
+    // MARK: - service 桥接
+
+    private static func makeServiceCallFunction(
+        context: JSContext,
+        handler: @escaping (String, [String: Any]) -> String
+    ) -> JSValue {
+        JSValue(object: { (name: String, argsJSON: String) -> String in
+            let args: [String: Any]
+            if let data = argsJSON.data(using: .utf8),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                args = object
+            } else {
+                args = [:]
+            }
+            return handler(name, args)
         }, in: context)
     }
 }
