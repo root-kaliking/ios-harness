@@ -90,7 +90,7 @@ enum WasmExecutor {
         let store = Store(engine: engine)
 
         // 宿主日志桥接（可选）：模块可 import env.log(ptr:i32,len:i32)。
-        var imports: Imports = [:]
+        let imports: Imports
         if let logHandler {
             let logFn = Function(store: store, parameters: [.i32, .i32], results: []) { caller, args in
                 let ptr = Int(UInt32(args[0].i32))
@@ -102,7 +102,9 @@ enum WasmExecutor {
                 }
                 return []
             }
-            imports["env"] = ["log": logFn]
+            imports = ["env": ["log": logFn]]
+        } else {
+            imports = [:]
         }
 
         let module: Module
