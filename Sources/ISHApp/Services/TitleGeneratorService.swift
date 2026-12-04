@@ -97,9 +97,8 @@ enum TitleGeneratorService {
         apiKey: String,
         body: Data
     ) throws -> URLRequest {
-        let base = preset.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: base) else {
+        let endpoint = normalizedBaseURL(preset.baseURL, protocolType: preset.apiProtocol)
+        guard let url = URL(string: endpoint) else {
             throw APIError.invalidURL(preset.baseURL)
         }
         var request = URLRequest(url: url)

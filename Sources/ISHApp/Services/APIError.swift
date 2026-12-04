@@ -13,6 +13,7 @@ enum APIError: LocalizedError {
     case malformedSSE(String)
     case jsonEncoding(Error)
     case keychain(OSStatus)
+    case unexpectedResponse(String)
     case cancelled
 
     var errorDescription: String? {
@@ -30,6 +31,8 @@ enum APIError: LocalizedError {
             return "请求序列化失败：\(error.localizedDescription)"
         case .keychain(let status):
             return "钥匙串操作失败（状态码 \(status)）"
+        case .unexpectedResponse(let detail):
+            return "服务返回了非预期内容：\(detail)"
         case .cancelled:
             return "请求已取消"
         }

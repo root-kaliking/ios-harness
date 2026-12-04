@@ -120,13 +120,13 @@ private struct ModelPresetEditView: View {
             } header: { Text("基本信息") }
 
             Section {
-                TextField("API 地址（含完整 endpoint）", text: $draft.baseURL)
+                TextField("API 地址", text: $draft.baseURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 TextField("模型名称", text: $draft.modelName)
                     .textInputAutocapitalization(.never)
             } header: { Text("服务配置") } footer: {
-                Text("OpenAI 兼容填到 /v1/chat/completions；Anthropic 填到 /v1/messages。")
+                Text("填 base URL（如 .../v1）或完整 endpoint 均可，应用会按协议自动补全。OpenAI 兼容补 /chat/completions，Anthropic 补 /messages。")
             }
 
             Section {

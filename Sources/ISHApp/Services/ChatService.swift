@@ -89,12 +89,22 @@ final class ChatService {
                             }
                             throw APIError.httpStatus(http.statusCode, message: errorBody)
                         }
+                        // 若地址只填到 base URL（如 .../v1），部分网关会返回网站首页 HTML（HTTP 200）。
+                        // 不拦截的话 SSE 解析得到 0 事件、静默正常结束，用户看到的就是「无回复」。
+                        let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+                        if contentType.contains("text/html") || contentType.contains("application/json") {
+                            throw APIError.unexpectedResponse(
+                                "收到网页或普通 JSON 而非流式数据（Content-Type: \(contentType)）。请检查 API 地址是否填到完整 endpoint，例如 .../v1/chat/completions。"
+                            )
+                        }
                     }
 
                     var collector = ToolCallCollector()
                     var usageCollector = UsageCollector()
+                    var eventCount = 0
                     for try await event in SSEParser.events(from: bytes) {
                         try Task.checkCancellation()
+                        eventCount += 1
                         if let id = debugID {
                             let raw = "event: \(event.event ?? "message")\ndata: \(event.data)"
                             DebugLogService.shared.appendEvent(raw, to: id)
@@ -110,6 +120,14 @@ final class ChatService {
                         }
                         collector.collect(try provider.toolCallDeltas(from: event))
                         usageCollector.collect(try provider.usageDelta(from: event))
+                    }
+
+                    // 一个 SSE 事件都没解析到却正常结束，属于异常：给出明确诊断，
+                    // 避免用户只看到空气泡而没有任何反馈。
+                    if eventCount == 0 {
+                        throw APIError.unexpectedResponse(
+                            "流式响应中没有解析到任何数据事件。请确认 API 地址填到完整 endpoint（例如 .../v1/chat/completions），且服务端支持 SSE 流式输出。"
+                        )
                     }
 
                     // 工具调用与用量在流结束时一次性交付给上层。

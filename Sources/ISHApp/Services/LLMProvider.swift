@@ -113,7 +113,7 @@ struct OpenAICompatibleProvider: LLMProvider {
         apiKey: String,
         tools: [ToolDefinition]
     ) throws -> URLRequest {
-        guard let url = URL(string: normalizedBaseURL(preset.baseURL)) else {
+        guard let url = URL(string: normalizedBaseURL(preset.baseURL, protocolType: .openAICompatible)) else {
             throw APIError.invalidURL(preset.baseURL)
         }
 
@@ -261,7 +261,7 @@ struct AnthropicMessagesProvider: LLMProvider {
         apiKey: String,
         tools: [ToolDefinition]
     ) throws -> URLRequest {
-        guard let url = URL(string: normalizedBaseURL(preset.baseURL)) else {
+        guard let url = URL(string: normalizedBaseURL(preset.baseURL, protocolType: .anthropicMessages)) else {
             throw APIError.invalidURL(preset.baseURL)
         }
 
@@ -525,11 +525,31 @@ private extension ChatMessage {
     }
 }
 
-/// 归一化 API 地址：去掉末尾斜杠。
-private func normalizedBaseURL(_ raw: String) -> String {
+/// 归一化并按协议补全 API 地址。
+/// 用户既可填完整 endpoint（.../v1/chat/completions），也可只填 base URL（.../v1），
+/// 后者是 OpenAI / Anthropic 生态最常见的写法，代码自动补上缺失的 endpoint 路径。
+func normalizedBaseURL(_ raw: String, protocolType: APIProtocol) -> String {
     var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     while url.hasSuffix("/") { url.removeLast() }
-    return url
+    guard var components = URLComponents(string: url) else { return url }
+
+    let requiredSuffix: String
+    switch protocolType {
+    case .openAICompatible: requiredSuffix = "/chat/completions"
+    case .anthropicMessages: requiredSuffix = "/messages"
+    }
+    let path = components.path
+    if path.hasSuffix(requiredSuffix) { return components.string ?? url }
+
+    // 已带 /v1 则直接追加 endpoint；根路径则补 /v1 + endpoint；其余路径追加 endpoint。
+    if path.hasSuffix("/v1") {
+        components.path = path + requiredSuffix
+    } else if path.isEmpty || path == "/" {
+        components.path = "/v1" + requiredSuffix
+    } else {
+        components.path = path + requiredSuffix
+    }
+    return components.string ?? url
 }
 
 /// 把 JSON Schema 字符串解析为对象；非法时退回空对象，避免请求整体失败。
