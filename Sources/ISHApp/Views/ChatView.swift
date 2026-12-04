@@ -599,6 +599,14 @@ private struct MessageBubble: View {
     @ObservedObject private var synth = SpeechSynthesisService.shared
     @Environment(\.ishUIStyle) private var uiStyle
 
+    /// 气泡最大宽度。留出屏幕左右边距、对侧 Spacer(48) 与气泡内边距后取剩余宽度，
+    /// 短文本按内容自适应、长文本在此上限内换行，避免 .infinity 把气泡撑满整行。
+    private var bubbleMaxWidth: CGFloat {
+        // 32 = 列表左右各 16；48 = 对侧 Spacer；28 = 气泡左右 padding 各 14；8 = 余量。
+        // 绝对封顶 520，避免 iPad 宽屏下气泡过宽。
+        min(520, max(180, UIScreen.main.bounds.width - 116))
+    }
+
     var body: some View {
         HStack(alignment: .top) {
             if message.role == .user { Spacer(minLength: 48) }
@@ -735,7 +743,7 @@ private struct MessageBubble: View {
                     .markdownBlockStyle(\.codeBlock) { configuration in
                         ISHCodeBlockView(configuration: configuration)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: bubbleMaxWidth, alignment: .leading)
             }
         case .user:
             VStack(alignment: .trailing, spacing: 8) {
@@ -755,7 +763,7 @@ private struct MessageBubble: View {
                         .foregroundStyle(.white)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(maxWidth: bubbleMaxWidth, alignment: .trailing)
         default:
             Text(message.content)
         }
