@@ -75,12 +75,12 @@ enum JITDetectionService {
         #if canImport(Darwin)
         // 主路径：官方 LiveContainer 采用的 csops + CS_DEBUGGED。
         var flags: Int32 = 0
-        let result = withUnsafeMutablePointer(to: &flags) { ptr -> Int32 in
+        let csResult = withUnsafeMutablePointer(to: &flags) { ptr -> Int32 in
             ptr.withMemoryRebound(to: UInt8.self, capacity: MemoryLayout<Int32>.size) { bytes in
                 ish_csops(getpid(), 0, UnsafeMutableRawPointer(bytes), Int32(MemoryLayout<Int32>.size))
             }
         }
-        if result == 0 {
+        if csResult == 0 {
             return (flags & csDebugged) != 0
         }
         #endif
