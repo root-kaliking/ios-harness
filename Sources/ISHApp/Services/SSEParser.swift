@@ -38,8 +38,13 @@ enum SSEParser {
                 }
 
                 do {
-                    for try await line in bytes.lines {
+                    for try await rawLine in bytes.lines {
                         try Task.checkCancellation()
+
+                        // AsyncBytes.lines 以 \n 分行，CRLF 场景下行尾会残留 \r。
+                        // 若不剥离，空行 "\r" 不会被 isEmpty 识别，连续 data 行就
+                        // 会被合并进同一个事件。
+                        let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
 
                         if line.isEmpty {
                             flush()
@@ -55,7 +60,12 @@ enum SSEParser {
                         case "event":
                             eventName = value
                         case "data":
+                            // LLM 流式 API 的每个 data 行都是一条独立的 JSON chunk。
+                            // 部分网关不发送空行分隔，若按 SSE 规范把连续 data 行
+                            // 合并（用 \n 连接），JSONDecoder 会拿到拼接后的非合法
+                            // JSON 而解码失败。这里逐行立即产出，保证一行一事件。
                             dataLines.append(value)
+                            flush()
                         case "id":
                             eventID = value
                         case "retry":
