@@ -14,6 +14,7 @@ struct ChatView: View {
     let sessionID: UUID
     @ObservedObject var viewModel: ChatViewModel
     @EnvironmentObject private var appState: AppState
+    @Environment(\.ishUIStyle) private var uiStyle
 
     @State private var inputText = ""
     @State private var pendingImages: [ImageAttachment] = []
@@ -82,6 +83,7 @@ struct ChatView: View {
             }
             inputBar
         }
+        .ishAmbientBackground()
         .navigationTitle("对话")
         .navigationBarTitleDisplayMode(.inline)
         .ishToolbar {
@@ -444,8 +446,7 @@ struct ChatView: View {
                     .lineLimit(1...6)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(Color(uiColor: .secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .ishSurface(cornerRadius: 18, tintOpacity: 0.10, shadow: false)
                     .focused($isInputFocused)
 
                 if viewModel.isGenerating {
@@ -473,7 +474,13 @@ struct ChatView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color(uiColor: .systemBackground))
+        .background {
+            if uiStyle == .liquidGlass {
+                Rectangle().fill(.ultraThinMaterial)
+            } else {
+                Color(uiColor: .systemBackground)
+            }
+        }
     }
 
     /// 待发送图片的缩略图条，可单张移除。
@@ -773,22 +780,30 @@ private struct MessageBubble: View {
                     }
                 }
         } else {
-            // 助手气泡：经典用系统次级背景；玻璃模式用材质 + 高光描边 + 柔和阴影。
+            // 助手气泡：经典用系统次级背景；玻璃模式用材质 + 镜面光带 + 边缘聚光 + 厚度描边。
             if uiStyle == .liquidGlass {
                 ZStack {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(.regularMaterial)
+                        .fill(.thinMaterial)
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.06))
+                        .fill(Color.accentColor.opacity(0.10))
+                    // 斜向镜面光带——液态感的核心。
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color.white.opacity(0), Color.white.opacity(0.30), Color.white.opacity(0.06), Color.white.opacity(0)],
+                            startPoint: UnitPoint(x: -0.1, y: 0), endPoint: UnitPoint(x: 1.05, y: 1)))
+                    // 顶部高光
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color.white.opacity(0.45), Color.white.opacity(0.0)],
+                            startPoint: .top, endPoint: .center))
+                    // 边缘聚光（上亮下暗）
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .strokeBorder(
                             LinearGradient(
-                                colors: [Color.white.opacity(0.7), Color.white.opacity(0.08), Color.black.opacity(0.06)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
+                                colors: [Color.white.opacity(0.85), Color.white.opacity(0.15), Color.black.opacity(0.10)],
+                                startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1.1)
                 }
             } else {
                 Color(uiColor: .secondarySystemBackground)

@@ -252,13 +252,26 @@ private struct MiniPreview: View {
             }
         }
         .padding(10)
-        .background(
-            LinearGradient(
-                colors: [Color.accentColor.opacity(0.18), Color.teal.opacity(0.12)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: [Color.accentColor.opacity(0.18), Color.teal.opacity(0.12)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing)
+                if style == .liquidGlass {
+                    // 彩色光晕：玻璃材质折射色块时呈现真实液态通透感。
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.45))
+                        .frame(width: 90, height: 90)
+                        .blur(radius: 26)
+                        .offset(x: -70, y: -40)
+                    Circle()
+                        .fill(Color.teal.opacity(0.40))
+                        .frame(width: 80, height: 80)
+                        .blur(radius: 24)
+                        .offset(x: 70, y: 40)
+                }
+            }
+        }
     }
 }
 

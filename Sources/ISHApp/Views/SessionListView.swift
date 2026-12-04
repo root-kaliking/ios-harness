@@ -9,6 +9,7 @@ import SwiftUI
 /// 数据源来自 AppState（iOS 17+ SwiftData / iOS 16 JSON 文件）。
 struct SessionListView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.ishUIStyle) private var uiStyle
     @State private var searchText = ""
     @State private var showArchived = false
     @State private var renaming: ChatSession?
@@ -40,6 +41,8 @@ struct SessionListView: View {
                 }
             }
         }
+        .scrollContentBackground(uiStyle == .liquidGlass ? .hidden : .visible)
+        .ishAmbientBackground()
         .navigationTitle(isSelecting ? "已选 \(selection.count) 项" : "会话")
         .navigationDestination(for: UUID.self) { id in
             if let session = appState.sessions.first(where: { $0.id == id }) {
@@ -224,7 +227,7 @@ struct SessionListView: View {
             }
         }
         .padding(.vertical, 8)
-        .background(.bar)
+        .background { Rectangle().fill(.ultraThinMaterial) }
         .overlay(alignment: .top) { Divider() }
         .disabled(selection.isEmpty)
         .opacity(selection.isEmpty ? 0.5 : 1)
@@ -302,6 +305,7 @@ struct SessionListView: View {
 /// 会话行。
 private struct SessionRow: View {
     let session: ChatSession
+    @Environment(\.ishUIStyle) private var uiStyle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -313,7 +317,11 @@ private struct SessionRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .ishSurface(cornerRadius: 16, material: .thinMaterial, tintOpacity: 0.08, shadow: uiStyle == .liquidGlass)
     }
 }
 

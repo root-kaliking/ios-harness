@@ -8,6 +8,7 @@ import SwiftUI
 /// 全局设置页：主题、系统提示词、导入导出、缓存、以及各子页面入口。
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.ishUIStyle) private var uiStyle
     @State private var showClearConfirm = false
     @State private var showImport = false
     @State private var showKeyManagement = false
@@ -206,6 +207,8 @@ struct SettingsView: View {
                     .font(.caption)
             }
         }
+        .scrollContentBackground(uiStyle == .liquidGlass ? .hidden : .visible)
+        .ishAmbientBackground()
         .navigationTitle("设置")
         .onAppear {
             cacheBytes = CacheManager.totalBytes()
