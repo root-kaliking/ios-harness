@@ -54,6 +54,13 @@ enum JITRuntimeStatus: Equatable {
 /// 主路径与 LiveContainer 官方一致：用 `csops(getpid(), 0, ...)` 读 codesign flags，
 /// 判断 `CS_DEBUGGED`。回退路径用公开 `sysctl(KERN_PROC_PID)` 读 `P_TRACED`。
 /// 均为公开系统 API（非私有 symbol），不依赖越狱，适配侧载分发。
+/// `csops` 未由 Swift Darwin module 导出，用 @_silgen_name 直接绑定 libsystem 的 C 符号。
+/// 签名：`int csops(pid_t pid, unsigned int ops, void *attributes, size_t attributes_size)`。
+#if canImport(Darwin)
+@_silgen_name("csops")
+private func ish_csops(_ pid: Int32, _ ops: UInt32, _ attributes: UnsafeMutableRawPointer?, _ attributesSize: Int32) -> Int32
+#endif
+
 enum JITDetectionService {
     /// CS_DEBUGGED：进程被调试器附加的 codesign 标志位（与 LiveContainer 官方一致）。
     private static let csDebugged: Int32 = 0x1000_0000
@@ -70,7 +77,7 @@ enum JITDetectionService {
         var flags: Int32 = 0
         let result = withUnsafeMutablePointer(to: &flags) { ptr -> Int32 in
             ptr.withMemoryRebound(to: UInt8.self, capacity: MemoryLayout<Int32>.size) { bytes in
-                csops(getpid(), 0, UnsafeMutableRawPointer(bytes), Int32(MemoryLayout<Int32>.size))
+                ish_csops(getpid(), 0, UnsafeMutableRawPointer(bytes), Int32(MemoryLayout<Int32>.size))
             }
         }
         if result == 0 {
