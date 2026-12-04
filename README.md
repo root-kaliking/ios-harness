@@ -95,7 +95,9 @@ CI 产出的 IPA 是 `ldid` 伪签裸包，**同一份文件可用于 TrollStore
   3. JIT 模式（iOS 26 以下可用）：开启 JIT 后绕过代码签名，无需给 IPA 签名；iOS 26 起 codesign 旁路收紧，改用 **JIT-Less 模式**，导入 SideStore/AltStore 证书或用付费账号的 `.p12` 给容器内 App 签名。
   4. 免费 Apple ID 的宿主每 7 天需续签（SideStore 自动化）；容器内 App 不单独占用 3 App / 10 App ID 配额。
 
-> 脚本引擎说明：主 App 带 `dynamic-codesigning` entitlement 用于 JavaScriptCore JIT。iOS 上 `allow-jit` 权限永不授予，JIT 唯一条件是进程处于调试状态（被 StikDebug 等外部调试器附加）。「设置 → 诊断 → 脚本引擎」用公开 `sysctl(P_TRACED)` **实时检测**真实 JIT 状态，并可进入引导页按步骤尝试用 StikDebug 开启。注意 StikDebug 官方支持列表主要是模拟器，ISH 能否成功取决于设备/系统，不保证；未开启 JIT 时自动降级解释器，插件脚本功能不受影响，仅计算密集型任务变慢。
+> 脚本引擎说明：主 App 带 `dynamic-codesigning` entitlement 用于 JavaScriptCore JIT。iOS 上 `allow-jit` 权限永不授予，JIT 条件是进程处于被调试状态（codesign flag `CS_DEBUGGED`）。「设置 → 诊断 → 脚本引擎」用 `csops` 读 `CS_DEBUGGED`（与 LiveContainer 官方一致，失败回退 `sysctl(P_TRACED)`）**实时检测**真实状态，并可进入引导页。
+>
+> **在 LiveContainer 中开启 JIT（官方支持）**：① 设置 → JIT → 选 JIT Enabler（iOS 26+ 选 StikDebug，配置配对文件 + LocalDevVPN；iOS 15～18 可选 SideStore / JitStreamer-EB）；② 长按 ISH → 设置 → 打开 **Launch with JIT**；③ iOS 26+ 且 A15+/M2+ 设备还需点 **select JIT launch Script** 选内置的 **universal.js**；④ 运行后回本页点「重新检测」。StikDebug 按 PID 附加、不限于特定 App，多任务窗口同样支持。未开启 JIT 时自动降级解释器，插件脚本功能不受影响，仅计算密集型任务变慢。详见 `Sources/ISHApp/Views/JITGuideView.swift` 与 [LiveContainer 官方 JIT 文档](https://livecontainer.github.io/docs/guides/jit-support)。
 
 > 液态玻璃：iOS 26+ 设备上，液态玻璃风格使用系统原生 `.glassEffect()`；iOS 16～25 设备使用材质 + 高光描边手写还原。详见下方「首次启动 UI 风格选择」。
 

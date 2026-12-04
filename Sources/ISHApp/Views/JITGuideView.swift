@@ -5,9 +5,11 @@
 
 import SwiftUI
 
-/// JIT 状态与 StikDebug 引导页。
-/// 说明真实 JIT 状态、iOS 为何需要外部调试器、以及如何尝试用 StikDebug 开启。
-/// 关键：App 无法自行开启 JIT，只能提示用户用外部工具附加调试器。
+/// JIT 状态与 LiveContainer 官方开启引导页。
+///
+/// 依据 LiveContainer 官方文档（livecontainer.github.io/docs/guides/jit-support）：
+/// 用 Launch with JIT + JIT enabler（iOS 26+ 为 StikDebug）开启；iOS 26 A15+/M2+
+/// 还需为 App 选择 JIT launch Script（universal.js）。
 struct JITGuideView: View {
     @State private var status: JITRuntimeStatus = .interpreter
 
@@ -35,27 +37,37 @@ struct JITGuideView: View {
                     Label("重新检测", systemImage: "arrow.triangle.2.circlepath")
                 }
             } header: { Text("当前状态") } footer: {
-                Text("状态由系统 `P_TRACED` 标志实时读取；开启 JIT 或关闭调试器后回到本页点「重新检测」即可刷新。")
+                Text("状态由 codesign 标志 CS_DEBUGGED 实时读取（与 LiveContainer 官方一致）；开启 JIT 后回到本页点「重新检测」刷新。")
             }
 
             Section {
-                Text("JavaScriptCore 的 JIT 需要进程处于调试状态（iOS 不会授予 `allow-jit` 权限）。App 无法自行开启，需借助外部调试工具附加。")
+                Text("ISH 通过 LiveContainer 运行时，可用其官方 JIT 机制加速 JavaScriptCore 插件脚本。按以下步骤设置：")
                     .font(.subheadline)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    step(1, "安装 StikDebug（从官方 AltStore 源或 GitHub 获取），并用 SideStore/AltStore 侧载。")
-                    step(2, "用 iLoader 导入配对文件（pairing file）到 StikDebug；iOS 26 还需在 StikDebug 的 Scripts 里准备 JIT 脚本。")
-                    step(3, "开启 LocalDevVPN，打开 StikDebug，在应用列表里选择 ISH 点启用 JIT。")
-                    step(4, "完全退出 ISH 再从 StikDebug 启动；回到本页点「重新检测」确认状态。")
-                }
-                .padding(.vertical, 4)
-            } header: { Text("用 StikDebug 开启（可选）") }
+                step(1, "LiveContainer → 设置 → JIT → 选择 JIT Enabler：iOS 26+ 选「StikDebug」；iOS 15～18 可选 SideStore / JitStreamer-EB。")
+
+                step(2, "按官方方式配置 StikDebug：导入配对文件（pairing file），并确保 LocalDevVPN 已开启。")
+
+                step(3, "在 LiveContainer 长按 ISH → 设置 → 打开「Launch with JIT」。")
+
+                step(4, "iOS 26+ 且 A15+/M2+ 设备：同一菜单里点「select JIT launch Script」，选 LiveContainer 内置的通用脚本 universal.js。")
+
+                step(5, "点运行，由 StikDebug 附加 JIT；回到本页点「重新检测」确认状态为「JIT 已启用」。")
+            } header: { Text("LiveContainer 开启 JIT（官方支持）") } footer: {
+                Text("StikDebug 是按 PID 附加的通用调试器，不限于特定 App；多任务窗口中的 App 需带 PID 附加能力的 enabler（StikDebug 支持）。")
+            }
 
             Section {
-                Text("• StikDebug 官方支持列表主要覆盖 UTM / MeloNX 等模拟器，ISH 不在列；能否成功取决于设备与系统版本，不保证可用。\n\n• iOS 26 起 JIT 进一步收紧，多数 App 只能走 JIT-Less，ISH 大概率只能以解释器模式运行。\n\n• 每次重启设备、强关 App 后需重新开启；免费账号的宿主仍需 7 天续签。\n\n• 未开启 JIT 不影响任何脚本功能，仅计算密集型脚本执行较慢。")
+                Text("• 未开启 JIT 不影响任何脚本功能，JavaScriptCore 自动降级为解释模式，仅计算密集型脚本较慢。\n\n• iOS 26 起 JIT 收紧，A15+/M2+ 设备必须配 JIT 脚本；未配或附加失败则维持解释器模式。\n\n• 每次重启设备、强关 App 后需重新开启 JIT；宿主（SideStore/LiveContainer）仍需按需续签。\n\n• 只从 LiveContainer 官方 GitHub 获取 IPA 与脚本，第三方构建可读容器内数据（含 Keychain 中的 API Key）。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: { Text("注意事项") }
+
+            Section {
+                Link(destination: URL(string: "https://livecontainer.github.io/docs/guides/jit-support")!) {
+                    Label("打开 LiveContainer 官方 JIT 文档", systemImage: "safari")
+                }
+            }
         }
         .navigationTitle("JIT 与脚本加速")
         .navigationBarTitleDisplayMode(.inline)
