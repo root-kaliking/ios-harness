@@ -10,6 +10,8 @@ import SwiftUI
 struct UIStyleChoiceView: View {
     @EnvironmentObject private var appState: AppState
     @State private var selection: UIStylePreference = .liquidGlass
+    /// iOS 26+ 玻璃形变命名空间：让选中徽章在两张卡片间融合变形。
+    @Namespace private var glassNamespace
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,11 +22,8 @@ struct UIStyleChoiceView: View {
 
             Spacer(minLength: 28)
 
-            VStack(spacing: 18) {
-                styleCard(.classic)
-                styleCard(.liquidGlass)
-            }
-            .padding(.horizontal, 24)
+            styleCardsContainer
+                .padding(.horizontal, 24)
 
             Spacer(minLength: 24)
 
@@ -59,6 +58,27 @@ struct UIStyleChoiceView: View {
         }
     }
 
+    // MARK: - 风格卡片容器
+
+    /// iOS 26+ 用 GlassEffectContainer 让两张卡片内的玻璃元素共享渲染上下文，
+    /// 配合 glassEffectID 实现选中徽章的融合形变；iOS 16～25 用普通 VStack。
+    @ViewBuilder
+    private var styleCardsContainer: some View {
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: 18) {
+                VStack(spacing: 18) {
+                    styleCard(.classic)
+                    styleCard(.liquidGlass)
+                }
+            }
+        } else {
+            VStack(spacing: 18) {
+                styleCard(.classic)
+                styleCard(.liquidGlass)
+            }
+        }
+    }
+
     // MARK: - 风格卡片
 
     private func styleCard(_ style: UIStylePreference) -> some View {
@@ -89,9 +109,7 @@ struct UIStyleChoiceView: View {
 
                     Spacer()
 
-                    Image(systemName: selection == style ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(selection == style ? Color.accentColor : Color.secondary.opacity(0.5))
+                    selectionBadge(style)
                 }
                 .padding(.horizontal, 4)
             }
@@ -117,6 +135,34 @@ struct UIStyleChoiceView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(style.title)，\(style.subtitle)")
+    }
+
+    // MARK: - 选中徽章（iOS 26+ 玻璃形变）
+
+    /// 选中态的勾选徽章。iOS 26+ 用 glassEffectID 让同一徽章在两张卡片间切换时
+    /// 融合变形（morphing）：旧的消失、新的出现共用 namespace 中的同一个 ID。
+    /// iOS 16～25 保持原有图标，不做形变。
+    @ViewBuilder
+    private func selectionBadge(_ style: UIStylePreference) -> some View {
+        if selection == style {
+            if #available(iOS 26, *) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .padding(8)
+                    .glassEffect(.regular.tint(Color.accentColor.opacity(0.18)).interactive(), in: Capsule())
+                    .glassEffectID("ish.ui-style.selection", in: glassNamespace)
+                    .drawingGroup()
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+            }
+        } else {
+            Image(systemName: "circle")
+                .font(.title3)
+                .foregroundStyle(Color.secondary.opacity(0.5))
+        }
     }
 
     // MARK: - 继续按钮

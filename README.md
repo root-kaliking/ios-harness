@@ -95,7 +95,7 @@ CI 产出的 IPA 是 `ldid` 伪签裸包，**同一份文件可用于 TrollStore
   3. JIT 模式（iOS 26 以下可用）：开启 JIT 后绕过代码签名，无需给 IPA 签名；iOS 26 起 codesign 旁路收紧，改用 **JIT-Less 模式**，导入 SideStore/AltStore 证书或用付费账号的 `.p12` 给容器内 App 签名。
   4. 免费 Apple ID 的宿主每 7 天需续签（SideStore 自动化）；容器内 App 不单独占用 3 App / 10 App ID 配额。
 
-> 脚本引擎说明：主 App 带 `dynamic-codesigning` entitlement 用于 JavaScriptCore JIT。在 TrollStore 或 LiveContainer 开启 JIT 时脚本走 JIT；无 JIT 时自动降级为解释器，插件脚本功能不受影响，仅执行变慢。
+> 脚本引擎说明：主 App 带 `dynamic-codesigning` entitlement 用于 JavaScriptCore JIT。iOS 上 `allow-jit` 权限永不授予，JIT 唯一条件是进程处于调试状态（被 StikDebug 等外部调试器附加）。「设置 → 诊断 → 脚本引擎」用公开 `sysctl(P_TRACED)` **实时检测**真实 JIT 状态，并可进入引导页按步骤尝试用 StikDebug 开启。注意 StikDebug 官方支持列表主要是模拟器，ISH 能否成功取决于设备/系统，不保证；未开启 JIT 时自动降级解释器，插件脚本功能不受影响，仅计算密集型任务变慢。
 
 > 液态玻璃：iOS 26+ 设备上，液态玻璃风格使用系统原生 `.glassEffect()`；iOS 16～25 设备使用材质 + 高光描边手写还原。详见下方「首次启动 UI 风格选择」。
 
@@ -161,7 +161,7 @@ ISH 的插件是**声明式清单**（`ish-plugin` JSON，纯数据），不含�
 - **分支切换**：每条 assistant 回复记录 `replyToID` 归属到具体用户消息。重新生成不会删除旧回复，而是新增一条分支；气泡下方显示 `1/N` 切换器。请求上下文只包含当前选中的分支，避免多分支内容重复进入模型。
 - **批量操作**：会话列表菜单进入选择模式，支持全选、批量归档/取消归档、批量删除（二次确认）。
 - **清除缓存**：设置页显示缓存占用，可清除 `URLCache` 网络缓存与临时导出文件，不触碰会话、模型配置与 Keychain。
-- **首次启动 UI 风格选择**：第一次打开 App Logo 动画后会进入风格选择页，可在「经典 UI」与「液态玻璃」间二选一，卡片内用对应风格实时渲染迷你预览。选择写入 `UserDefaults` 并注入全局环境，随时可在「设置 → 外观 → 界面风格」更改。**液态玻璃**：iOS 26+ 用系统原生 `.glassEffect()` / `Glass.tint()`（按钮、卡片容器、TabView 原生玻璃栏），iOS 16～25 通过 `#available` 降级到 `Material` 材质 + 渐变高光描边 + 定向高光反射 + 柔和阴影的手写还原。遵循 Apple 规范，玻璃只用于导航/控件层，消息气泡等内容区不做玻璃化以保证可读性。deployment target 固定 iOS 16，在 Xcode 26 / iOS 26 SDK 下正常编译。
+- **首次启动 UI 风格选择**：第一次打开 App Logo 动画后会进入风格选择页，可在「经典 UI」与「液态玻璃」间二选一，卡片内用对应风格实时渲染迷你预览。选择写入 `UserDefaults` 并注入全局环境，随时可在「设置 → 外观 → 界面风格」更改。**液态玻璃**：iOS 26+ 用系统原生 `.glassEffect()` / `Glass.tint()`（按钮、卡片容器、TabView 原生玻璃栏），iOS 16～25 通过 `#available` 降级到 `Material` 材质 + 渐变高光描边 + 定向高光反射 + 柔和阴影的手写还原。iOS 26+ 首次启动风格选择页用 `GlassEffectContainer` + `glassEffectID` + `@Namespace` 实现选中徽章在两张卡片间的**融合形变（morphing）**过渡，iOS 16～25 降级为普通弹簧动画。遵循 Apple 规范，玻璃只用于导航/控件层，消息气泡等内容区不做玻璃化以保证可读性。deployment target 固定 iOS 16，在 Xcode 26 / iOS 26 SDK 下正常编译。
 
 ## 用量与效率说明
 

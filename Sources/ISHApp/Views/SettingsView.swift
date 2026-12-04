@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var showImportResult = false
     @State private var cacheBytes: Int64 = 0
     @State private var showClearCacheConfirm = false
+    @State private var jitStatus: JITRuntimeStatus = .interpreter
 
     var body: some View {
         List {
@@ -173,11 +174,21 @@ struct SettingsView: View {
                 } label: {
                     Label("请求调试面板", systemImage: "ladybeetle")
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("脚本引擎", systemImage: "chevron.left.forwardslash.chevron.right")
-                    Text(JSScriptExecutor.engineStatus.title)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                NavigationLink {
+                    JITGuideView()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Label("脚本引擎", systemImage: "chevron.left.forwardslash.chevron.right")
+                            Spacer()
+                            Text(jitStatus.title)
+                                .font(.caption)
+                                .foregroundStyle(jitStatus == .jitActive ? Color.green : Color.orange)
+                        }
+                        Text(JSScriptExecutor.engineStatus.title)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } header: { Text("诊断") } footer: {
                 Text(JSScriptExecutor.engineStatus.detail + " 日志不含会话正文与 API 密钥；请求调试面板会记录请求体与 SSE 原文（密钥已脱敏），分享前请确认。")
@@ -196,7 +207,10 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("设置")
-        .onAppear { cacheBytes = CacheManager.totalBytes() }
+        .onAppear {
+            cacheBytes = CacheManager.totalBytes()
+            jitStatus = JITDetectionService.currentStatus()
+        }
         .sheet(isPresented: $showKeyManagement) {
             NavigationStack {
                 KeyManagementView()
