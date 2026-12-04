@@ -112,14 +112,29 @@ final class ChatService {
                         if provider.isTerminal(event) {
                             // Anthropic 的 message_delta 携带 output_tokens，可能先于 message_stop 到达；
                             // 部分服务在终态帧里才带 usage，故终态帧也尝试解析一次。
-                            usageCollector.collect(try provider.usageDelta(from: event))
+                            if let usage = try? provider.usageDelta(from: event) {
+                                usageCollector.collect(usage)
+                            }
                             break
                         }
-                        if let delta = try provider.textDelta(from: event), !delta.isEmpty {
-                            continuation.yield(.text(delta))
+                        // 单个畸形帧不应毁掉整条回复：解析失败只记日志并跳过该帧。
+                        // 部分网关会混入非标准增量（如 reasoning_content、异常 tool_calls 分片），
+                        // 严格解码会让整个请求抛错，表现为「请求失败」而非部分内容。
+                        do {
+                            if let delta = try provider.textDelta(from: event), !delta.isEmpty {
+                                continuation.yield(.text(delta))
+                            }
+                        } catch {
+                            Self.logMalformedFrame(event, error: error, kind: "文本")
                         }
-                        collector.collect(try provider.toolCallDeltas(from: event))
-                        usageCollector.collect(try provider.usageDelta(from: event))
+                        do {
+                            collector.collect(try provider.toolCallDeltas(from: event))
+                        } catch {
+                            Self.logMalformedFrame(event, error: error, kind: "工具调用")
+                        }
+                        if let usage = try? provider.usageDelta(from: event) {
+                            usageCollector.collect(usage)
+                        }
                     }
 
                     // 一个 SSE 事件都没解析到却正常结束，属于异常：给出明确诊断，
@@ -155,6 +170,15 @@ final class ChatService {
             self.activeTask = task
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// 记录无法解析的 SSE 帧原文（截断），便于定位网关的非标准增量格式。
+    private static func logMalformedFrame(_ event: SSEEvent, error: Error, kind: String) {
+        let preview = String(event.data.prefix(400))
+        LogService.shared.warning(
+            "跳过无法解析的\(kind)增量帧：\(error.localizedDescription)；原文：\(preview)",
+            subsystem: "Chat"
+        )
     }
 
     deinit {
