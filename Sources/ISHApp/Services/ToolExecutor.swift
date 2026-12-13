@@ -12,6 +12,7 @@ enum ToolExecutionError: LocalizedError {
     case httpStatus(Int, message: String)
     case invalidArguments(String)
     case unsupportedLocalTool(String)
+    case linux(String)
     case timeout
 
     var errorDescription: String? {
@@ -27,6 +28,8 @@ enum ToolExecutionError: LocalizedError {
             return "工具参数解析失败：\(detail)"
         case .unsupportedLocalTool(let name):
             return "本地工具「\(name)」无对应实现。"
+        case .linux(let detail):
+            return "Linux 沙箱：\(detail)"
         case .timeout:
             return "远程工具调用超时。"
         }
@@ -71,6 +74,16 @@ enum ToolExecutor {
                     timeout: tool.remoteTimeout
                 )
                 isError = false
+            case .linux:
+                // ISH Linux 用户态沙箱：执行真实编译的 coreutils wasm。
+                // 工具调用约定：arguments.command 为完整命令行（如 "ls -la /"）。
+                let args = parseArguments(call.arguments)
+                guard let command = args["command"] as? String, !command.isEmpty else {
+                    throw ToolExecutionError.linux("缺少 command 参数。")
+                }
+                let sandboxResult = try await LinuxSandboxService.shared.execute(command: command)
+                result = sandboxResult.modelText
+                isError = !sandboxResult.succeeded
             }
         } catch {
             result = "工具执行失败：\(error.localizedDescription)"

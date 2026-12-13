@@ -166,6 +166,24 @@ struct SettingsView: View {
 
             Section {
                 NavigationLink {
+                    LinuxTerminalView()
+                } label: {
+                    Label("Linux 终端", systemImage: "terminal")
+                }
+                Toggle("启用 Linux 沙箱", isOn: Binding(
+                    get: { LinuxSandboxService.shared.isEnabled },
+                    set: { LinuxSandboxService.shared.isEnabled = $0 }
+                ))
+                Toggle("允许写操作", isOn: Binding(
+                    get: { LinuxSandboxService.shared.writeModeEnabled },
+                    set: { LinuxSandboxService.shared.writeModeEnabled = $0 }
+                ))
+            } header: { Text("ISH Linux 沙箱") } footer: {
+                Text("在 App 沙箱内运行真实编译的 Unix 命令（WASI 用户态）。默认只读；开启「允许写操作」后 AI 才能执行 mkdir/touch/rm。AI 需在插件页授权「ISH Linux 沙箱」后才会获得 linux_exec 工具。")
+            }
+
+            Section {
+                NavigationLink {
                     LogViewer()
                 } label: {
                     Label("诊断日志与崩溃报告", systemImage: "doc.text.magnifyingglass")

@@ -79,6 +79,10 @@ jobs:
               platform: iOS
               sources:
                 - path: __WORKSPACE__/Sources/ISHApp
+                  excludes:
+                    - Resources/ishcore.wasm
+                - path: __WORKSPACE__/Sources/ISHApp/Resources/ishcore.wasm
+                  buildPhase: resources
               dependencies:
                 - package: MarkdownUI
                 - package: WasmKit

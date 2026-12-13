@@ -6,13 +6,15 @@
 import Foundation
 
 /// 工具执行来源。local 由 App 内置执行器处理，remote 通过 HTTP 调度外部主机，
-/// script 在 JSCore 沙盒执行，mcp 由 P4 的 MCP 客户端调用外部 MCP Server。
+/// script 在 JSCore 沙盒执行，mcp 由 P4 的 MCP 客户端调用外部 MCP Server，
+/// linux 在 ISH Linux 用户态沙箱（WASI + 真实编译的 coreutils）中执行。
 enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case local
     case remote
     case script
     case mcp
     case wasm
+    case linux
 
     var id: String { rawValue }
 
@@ -23,6 +25,7 @@ enum ToolSource: String, Codable, CaseIterable, Identifiable, Sendable {
         case .script: return "脚本"
         case .mcp: return "MCP 工具"
         case .wasm: return "WASM 模块"
+        case .linux: return "Linux 命令"
         }
     }
 }

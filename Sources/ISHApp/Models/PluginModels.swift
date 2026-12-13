@@ -15,6 +15,7 @@ enum PluginCapability: String, Codable, CaseIterable, Identifiable, Sendable {
     case hook = "hook"
     case contextProvider = "context_provider"
     case service = "service"
+    case linuxTool = "linux_tool"
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum PluginCapability: String, Codable, CaseIterable, Identifiable, Sendable {
         case .hook: return "事件钩子"
         case .contextProvider: return "上下文提供者"
         case .service: return "可复用服务"
+        case .linuxTool: return "Linux 命令"
         }
     }
 }
@@ -452,6 +454,7 @@ struct InstalledPlugin: Identifiable, Codable, Hashable, Sendable {
     var containsAnyScript: Bool {
         containsScriptTool
             || manifest.tools.contains { $0.source == .wasm && $0.isEnabled }
+            || manifest.tools.contains { $0.source == .linux && $0.isEnabled }
             || manifest.hooks.contains { $0.action.kind == .script }
             || manifest.contextProviders.contains { $0.source == .script }
             || manifest.services.contains { $0.source == .script }

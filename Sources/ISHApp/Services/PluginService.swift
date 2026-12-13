@@ -158,6 +158,10 @@ enum PluginService {
                 guard !tool.wasmExportName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw PluginError.missingField("tools[].wasmExportName")
                 }
+            case .linux:
+                // Linux 工具的命令白名单在运行时校验；安装期只需确认沙箱启用。
+                // 无需额外字段，内置 wasm 随 App 分发。
+                break
             }
         }
 
@@ -291,8 +295,8 @@ enum PluginService {
         }
         for plugin in plugins where plugin.isEnabled {
             for tool in plugin.manifest.tools where tool.isEnabled {
-                // 脚本/WASM 工具必须用户显式授权后才暴露给模型，默认关闭。
-                if (tool.source == .script || tool.source == .wasm) && !plugin.scriptAuthorized { continue }
+                // 脚本/WASM/Linux 工具必须用户显式授权后才暴露给模型，默认关闭。
+                if (tool.source == .script || tool.source == .wasm || tool.source == .linux) && !plugin.scriptAuthorized { continue }
                 let key = tool.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !key.isEmpty, !names.contains(key) else { continue }
                 names.insert(key)
@@ -377,6 +381,30 @@ enum PluginService {
                     localKind: "clipboard"
                 )
             ]
+        ),
+        // ISH Linux 用户态沙箱：提供真实编译的 coreutils（wasm32-wasip1）。
+        // 默认禁用脚本授权，用户须在插件页点「授权脚本/Linux」后才暴露给模型。
+        PluginManifest(
+            id: "com.kaliking.ish.builtin.linux",
+            name: "ISH Linux 沙箱",
+            version: "1.0",
+            author: "ISH",
+            pluginDescription: "在 App 沙箱内的 Linux 用户态环境中执行真实编译的 Unix 命令（echo/pwd/ls/cat/mkdir/touch/rm/wc/head/date/env/uname）。只读命令在只读模式下可用，写命令需在设置中开启读写模式。默认未授权，请在插件页开启。",
+            capabilities: [.linuxTool],
+            tools: [
+                ToolDefinition(
+                    name: "linux_exec",
+                    toolDescription: "在 ISH Linux 用户态沙箱中执行一条 Unix 命令，返回 stdout/stderr 与退出码。参数 command 为完整命令行。可用命令：echo, pwd, ls [-l] [路径], cat <文件>, wc <文件>, head [-n N] <文件>, date, env, uname, help；写命令（需开启读写模式）：mkdir <目录>, touch <文件>, rm [-r] <路径>。根目录为 /，工作目录为 /home。",
+                    source: .linux,
+                    parametersSchema: "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"要执行的 Linux 命令，如 ls -l / 或 echo hello\"}},\"required\":[\"command\"]}"
+                )
+            ],
+            commands: [],
+            promptSnippet: nil,
+            permissions: [],
+            networkDomains: [],
+            hooks: [],
+            contextProviders: []
         )
     ]
 }
