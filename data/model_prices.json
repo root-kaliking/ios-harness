@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-12T16:52:38+00:00",
+  "generatedAt": "2026-12-13T15:56:35+00:00",
   "source": "OpenRouter /api/v1/models",
   "sourceURL": "https://openrouter.ai/api/v1/models",
   "currency": "USD",
@@ -569,8 +569,8 @@
     },
     {
       "modelPattern": "ergo-1.0:tee",
-      "inputPerMillion": 0.765,
-      "outputPerMillion": 2.385,
+      "inputPerMillion": 0.6375,
+      "outputPerMillion": 1.9875,
       "provider": "amazon",
       "contextWindow": 1048576
     },
@@ -1080,8 +1080,8 @@
     },
     {
       "modelPattern": "glm-5.2",
-      "inputPerMillion": 0.007,
-      "outputPerMillion": 5.8,
+      "inputPerMillion": 0.62,
+      "outputPerMillion": 2.42,
       "provider": "z-ai",
       "contextWindow": 1048576
     },
@@ -1158,7 +1158,7 @@
     {
       "modelPattern": "glm-flash-latest",
       "inputPerMillion": 0.0356,
-      "outputPerMillion": 0.0784,
+      "outputPerMillion": 0.0815,
       "provider": "~z-ai",
       "contextWindow": 1048576
     },
@@ -2074,8 +2074,8 @@
     },
     {
       "modelPattern": "kimi-pro-latest",
-      "inputPerMillion": 0.2403,
-      "outputPerMillion": 8.1523,
+      "inputPerMillion": 0.253,
+      "outputPerMillion": 8.1,
       "provider": "~moonshotai",
       "contextWindow": 1048576
     },
@@ -2704,8 +2704,8 @@
     },
     {
       "modelPattern": "qwen3-vl-235b-a22b-instruct",
-      "inputPerMillion": 0.21,
-      "outputPerMillion": 1.9,
+      "inputPerMillion": 0.2,
+      "outputPerMillion": 0.88,
       "provider": "qwen",
       "contextWindow": 262144
     },
@@ -2753,8 +2753,8 @@
     },
     {
       "modelPattern": "qwen3.5-397b-a17b",
-      "inputPerMillion": 0.45,
-      "outputPerMillion": 3.0,
+      "inputPerMillion": 0.6,
+      "outputPerMillion": 3.6,
       "provider": "qwen",
       "contextWindow": 262144
     },
@@ -2802,8 +2802,8 @@
     },
     {
       "modelPattern": "qwen3.6-35b-a3b",
-      "inputPerMillion": 0.12,
-      "outputPerMillion": 0.9,
+      "inputPerMillion": 0.117,
+      "outputPerMillion": 0.878,
       "provider": "qwen",
       "contextWindow": 262144
     },
@@ -2921,8 +2921,8 @@
     },
     {
       "modelPattern": "qwen4-35b-a3b:tee",
-      "inputPerMillion": 0.039,
-      "outputPerMillion": 0.29,
+      "inputPerMillion": 0.029,
+      "outputPerMillion": 0.175,
       "provider": "qwen",
       "contextWindow": 1048576
     },
