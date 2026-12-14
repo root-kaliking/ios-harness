@@ -323,12 +323,13 @@ final class LinuxSandboxService {
     private static func readAll(fd: Int32) -> Data {
         var result = Data()
         var buf = [UInt8](repeating: 0, count: 4096)
+        let chunkSize = buf.count // 在 withUnsafeMutableBytes 外捕获，避免独占访问冲突
         while true {
             let n = buf.withUnsafeMutableBytes { raw -> Int in
                 #if os(Linux)
-                return Glibc.read(fd, raw.baseAddress, buf.count)
+                return Glibc.read(fd, raw.baseAddress, chunkSize)
                 #else
-                return Darwin.read(fd, raw.baseAddress, buf.count)
+                return Darwin.read(fd, raw.baseAddress, chunkSize)
                 #endif
             }
             if n <= 0 { break }
