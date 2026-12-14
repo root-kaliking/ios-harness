@@ -29,16 +29,30 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # iSH ARM64 引擎作为 submodule 内嵌（含 libapps/libarchive 嵌套子模块）
+          submodules: recursive
 
       - name: Show toolchain versions
         run: |
           xcodebuild -version
           swift --version
+          uname -m
 
-      # 安装打包工具：xcodegen 临时生成工程，ldid 做伪签名（无需 Apple 证书）
+      # 安装打包工具 + iSH 引擎构建工具链
+      # meson/ninja/llvm/libarchive 用于编译 iSH ARM64 静态库；
+      # xcodegen/ldid 用于工程生成与 TrollStore 伪签名。
       - name: Install packaging tools
         run: |
-          brew install xcodegen ldid
+          brew install xcodegen ldid ninja llvm libarchive pkg-config
+          python3 -m pip install --break-system-packages meson || pip3 install meson
+
+      # 编译 iSH ARM64 引擎为 iOS 静态库（阶段0 已验证可行）。
+      # 产物在 deps/build-out/，后续供主 App 链接；本步骤先独立验证编译通过。
+      - name: Build iSH ARM64 engine (static libs)
+        run: |
+          chmod +x scripts/build_ish_ios.sh
+          ./scripts/build_ish_ios.sh
 
       # 临时工程配置：在 runner 临时目录生成，不写入仓库。
       # 三个 target 共享 App Group entitlement（Config/App.entitlements 入库）。
