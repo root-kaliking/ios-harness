@@ -58,6 +58,33 @@ jobs:
           echo "=== meson options ==="
           grep -E "option\('(engine|kernel|guest_arch|jit|jit_emit)'" meson_options.txt
 
+      # VDSO 工具链修复：meson 用 brew clang + -fuse-ld=lld 编 aarch64-linux-gnu 目标，
+      # 但此 runner 的 brew llvm 未把 ld.lld 放进 PATH。两条兜底路：
+      #   (a) 找到真实 ld.lld 并软链到 llvm/bin；
+      #   (b) 若确实没有 lld，临时改 CI 里的 meson.build 让 VDSO 走 stub（阶段0不需要真 VDSO）。
+      - name: Ensure VDSO linker (lld) or fall back to stub
+        run: |
+          set -euo pipefail
+          ISH="$RUNNER_TEMP/ish-arm64"
+          LLVM_BIN="$(brew --prefix llvm)/bin"
+          # (a) 尝试找 ld.lld 并软链到 llvm/bin（clang -fuse-ld=lld 会在此查找）
+          if [ ! -e "$LLVM_BIN/ld.lld" ]; then
+            FOUND=$(find "$(brew --prefix llvm)" -name 'ld.lld' -type f 2>/dev/null | head -1)
+            if [ -n "$FOUND" ]; then
+              ln -sf "$FOUND" "$LLVM_BIN/ld.lld"
+              echo "linked ld.lld -> $FOUND"
+            fi
+          fi
+          if [ -e "$LLVM_BIN/ld.lld" ]; then
+            echo "VDSO lld OK: $LLVM_BIN/ld.lld"
+          else
+            echo "lld unavailable -> forcing VDSO stub for this CI build"
+            # 直接把条件判定改为 false，强制走 stub 分支（touch 空文件），
+            # 核心 libish.a 照常编译。仅改 CI 临时 clone，不入库。
+            sed -i '' 's/^if clang.found()/if false/' "$ISH/vdso/arm64/meson.build"
+            grep -n '^if ' "$ISH/vdso/arm64/meson.build" | head -2
+          fi
+
       # 交叉编译配置：iOS arm64 SDK。jit_emit=false 用 AOT-only 运行时，不需 JIT entitlement。
       - name: Configure meson cross build
         run: |
