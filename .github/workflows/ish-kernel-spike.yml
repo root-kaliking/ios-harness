@@ -30,13 +30,21 @@ jobs:
           echo "SDK: $(xcrun --sdk iphoneos --show-sdk-path)"
 
       # iSH 构建依赖：meson/ninja（构建系统）、llvm（VDSO）、libarchive（rootfs 解包）。
+      # 关键：VDSO 用 Homebrew LLVM clang + -fuse-ld=lld 编译，clang 需在 PATH 里
+      # 找到 lld（ld.lld）。Homebrew llvm 是 keg-only，默认不在 PATH，必须显式加入。
       - name: Install build tools
         run: |
           brew install ninja llvm libarchive pkg-config
           python3 -m pip install --break-system-packages meson || pip3 install meson
+          LLVM_BIN="$(brew --prefix llvm)/bin"
+          echo "$LLVM_BIN" >> "$GITHUB_PATH"
+          export PATH="$LLVM_BIN:$PATH"
           echo "meson: $(meson --version)"
           echo "ninja: $(ninja --version)"
-          echo "LLVM clang: $(brew --prefix llvm)/opt/llvm/bin/clang" 2>/dev/null || true
+          echo "LLVM bin: $LLVM_BIN"
+          echo "clang: $(which clang)"
+          echo "ld.lld: $(which ld.lld || echo MISSING)"
+          clang --version | head -1
 
       # clone ish-arm64 及其子模块（libapps / libarchive）。
       # deps/linux 子模块 update=none，构建不需要，跳过以节省时间。
