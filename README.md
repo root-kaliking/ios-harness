@@ -154,7 +154,14 @@ ISH 的插件是**声明式清单**（`ish-plugin` JSON，纯数据），不含�
   - **插件服务**：`services` 暴露可复用服务，其他插件脚本用 `ish.service.call(name, argsJSON)` 跨插件调用，调用深度上限 4 层防递归；脚本类服务需授权。
 - **P5 WASM 运行时**：`source: wasm` 用 WasmKit 在隔离线性内存执行 WebAssembly 模块（Rust/Go/AssemblyScript 编译产物），`wasmBase64` 内联模块、`wasmExportName` 指定导出函数。**ISH WASM ABI**：模块导出 `memory` 与目标函数，签名 `(ptr:i32, len:i32) -> i64`（高 32 位结果指针、低 32 位长度）；可选导出 `allocate(size)->i32` 分配输入缓冲，否则写入 offset 0；可选导入 `env.log(ptr,len)` 输出日志。WASM 无文件/网络能力，同样纳入脚本执行授权。可运行的最小示例见 `examples/wasm-demo`（Rust `no_std`，约 1 KB，含端到端 ABI 验证说明），其编译产物已内联进 `data/example-plugin.json` 的 `wasm_byte_stats` 工具。
 
-- **安全模型**：脚本/WASM 默认不授权，能力权限逐项开启，网络请求限定白名单域名；恶意或死循环代码仍可能占用后台线程至超时，**只导入可信来源**。所有执行结果在对话中可审阅。
+- **ISH Linux 用户态沙箱**：把 iSH（iOS 上的 Linux 模拟器）的核心能力以**合规、可控**的方式融合进 ISH，让 AI 能在 Linux 环境里操作文件。它不是 GPL 的 iSH 源码移植，而是三层架构：
+  - **内核层**：WasmKit 的 WASI Preview 1 运行时（MIT 许可），提供 POSIX 系统调用语义（文件读写、目录遍历、时钟、随机数、参数/环境变量）。
+  - **工具层**：`ishcore.wasm` —— 用 wasi-sdk 从 C 源码**真实编译**的 coreutils 多调用二进制（`echo / pwd / ls / cat / mkdir / touch / rm / wc / head / date / env / uname / help`），经标准 wasi-libc API 访问文件系统，不是 Swift 伪造的命令 strings。
+  - **文件系统**：App 沙箱 `Documents/.ish-linux` 作为 Linux 根目录，预置 `bin / etc / home / tmp / usr`，`preopen` 为 `/`，工作目录 `/home`；状态在多次命令间持久化。
+  - **用法**：设置 → 「ISH Linux 沙箱」→「Linux 终端」可手动执行；AI 侧需在插件页授权内置「ISH Linux 沙箱」插件后才获得 `linux_exec` 工具。默认**只读模式**，写命令（`mkdir/touch/rm`）须在设置页开启「允许写操作」。
+  - **技术边界（诚实说明）**：WASI **没有 fork/exec/多进程**，因此不支持真正的 shell 管道、后台任务、包管理器或任意 Linux 二进制。这里提供的是「真实编译的 POSIX 工具 + 真实 WASI syscall + 持久化虚拟文件系统」，足以完成文件读写、目录操作、文本统计等任务，但**不是完整 Linux 内核**。
+  - **许可**：WasmKit 与 wasi-libc 均为 MIT/Apache 许可；`ishcore.c` 为本项目原创 MIT 代码。未使用 GPL 的 iSH 源码，因此 ISH 整体仍为 MIT，不影响 TrollStore 分发。
+- **安全模型**：脚本/WASM/Linux 默认不授权，能力权限逐项开启，网络请求限定白名单域名；恶意或死循环代码仍可能占用后台线程至超时，**只导入可信来源**。所有执行结果在对话中可审阅。
 
 ## 会话增强说明
 

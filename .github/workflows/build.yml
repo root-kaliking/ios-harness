@@ -85,7 +85,10 @@ jobs:
                   buildPhase: resources
               dependencies:
                 - package: MarkdownUI
-                - package: WasmKit
+                - product: WasmKit
+                  package: WasmKit
+                - product: WasmKitWASI
+                  package: WasmKit
                 - product: SystemPackage
                   package: SwiftSystem
                 - target: ShareExtension
