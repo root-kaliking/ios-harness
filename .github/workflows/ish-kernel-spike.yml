@@ -1,0 +1,113 @@
+#  ios-harness (ISH) — 阶段0 可行性验证 (spike)
+#  目标：验证 iSH ARM64 引擎能否在 GitHub Actions 的 Apple Silicon runner 上
+#  交叉编译出 iOS 静态库（libish.a / libish_emu.a / libfakefs.a）。
+#
+#  这是"把真 Linux 引擎内嵌进 ISH"这条路的可行性生死线：
+#  - 成功 → 继续阶段1（移植 rootfs + shell 执行器 + AI 工具循环）
+#  - 失败 → 及时止损，保留现有 WASI 沙箱
+#
+#  本 workflow 仅在手动触发时运行，不干扰每次 push 的 IPA 构建。
+#  引擎源码来自 OpenMinis/ish-arm64（GPLv3），仅用于编译验证，不入库二进制。
+
+name: ISH Kernel Spike (build iSH static libs)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  spike:
+    # iSH ARM64 guest 引擎需要 Apple Silicon host；macos-26 是 M1 (arm64)。
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Checkout ISH
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          uname -m
+          xcodebuild -version
+          echo "SDK: $(xcrun --sdk iphoneos --show-sdk-path)"
+
+      # iSH 构建依赖：meson/ninja（构建系统）、llvm（VDSO）、libarchive（rootfs 解包）。
+      - name: Install build tools
+        run: |
+          brew install ninja llvm libarchive pkg-config
+          python3 -m pip install --break-system-packages meson || pip3 install meson
+          echo "meson: $(meson --version)"
+          echo "ninja: $(ninja --version)"
+          echo "LLVM clang: $(brew --prefix llvm)/opt/llvm/bin/clang" 2>/dev/null || true
+
+      # clone ish-arm64 及其子模块（libapps / libarchive）。
+      # deps/linux 子模块 update=none，构建不需要，跳过以节省时间。
+      - name: Clone iSH ARM64 engine
+        run: |
+          git clone --depth 1 --branch master https://github.com/OpenMinis/ish-arm64.git "$RUNNER_TEMP/ish-arm64"
+          cd "$RUNNER_TEMP/ish-arm64"
+          git submodule update --init --depth 1 deps/libapps deps/libarchive
+          echo "=== engine head ==="
+          git log -1 --oneline
+          echo "=== meson options ==="
+          grep -E "option\('(engine|kernel|guest_arch|jit|jit_emit)'" meson_options.txt
+
+      # 交叉编译配置：iOS arm64 SDK。jit_emit=false 用 AOT-only 运行时，不需 JIT entitlement。
+      - name: Configure meson cross build
+        run: |
+          set -euo pipefail
+          ISH="$RUNNER_TEMP/ish-arm64"
+          IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          cd "$ISH"
+          cat > cross-ios.ini <<EOF
+          [binaries]
+          c = ['clang', '-arch', 'arm64', '-isysroot', '$IOS_SDK', '-miphoneos-version-min=16.0']
+          ar = 'ar'
+          strip = 'strip'
+          pkg-config = 'false'
+
+          [host_machine]
+          system = 'darwin'
+          cpu_family = 'aarch64'
+          cpu = 'aarch64'
+          endian = 'little'
+
+          [built-in options]
+          c_args = []
+          c_link_args = ['-L$IOS_SDK/usr/lib']
+
+          [properties]
+          needs_exe_wrapper = true
+          sys_root = '$IOS_SDK'
+          library_dirs = ['$IOS_SDK/usr/lib']
+          EOF
+          meson setup build-ios \
+            --cross-file cross-ios.ini \
+            --buildtype=release \
+            -Db_ndebug=true \
+            -Dlog="" \
+            -Dlog_handler=nslog \
+            -Dkernel=ish \
+            -Dengine=asbestos \
+            -Dguest_arch=arm64 \
+            -Djit=true \
+            -Djit_emit=false
+
+      # 编译三个静态库。
+      - name: Build static libraries
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ish-arm64"
+          ninja -C build-ios libish.a libish_emu.a libfakefs.a
+
+      # 验证产物存在且为 arm64 iOS 目标。
+      - name: Verify artifacts
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ish-arm64"
+          echo "=== 静态库产物 ==="
+          ls -lh build-ios/libish.a build-ios/libish_emu.a build-ios/libfakefs.a
+          echo "=== 架构验证（应为 arm64）==="
+          lipo -info build-ios/libish.a
+          file build-ios/libish.a
+          echo "=== 符号抽查（内核启动入口）==="
+          nm -g build-ios/libish.a 2>/dev/null | grep -iE "ish_init|become_first_process|do_fork" | head -10 || echo "(符号检查仅信息性)"
+          echo "SPIKE_BUILD_OK"
