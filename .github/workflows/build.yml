@@ -29,9 +29,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          # iSH ARM64 引擎作为 submodule 内嵌（含 libapps/libarchive 嵌套子模块）
-          submodules: recursive
+        # 不用 submodules: recursive——ish-arm64 的 deps/linux 子模块带 update=none，
+        # recursive 会尝试拉取导致卡顿/取消。改为在 iSH 编译步骤里只初始化
+        # 实际需要的 libapps/libarchive（与已验证成功的 spike 一致）。
 
       - name: Show toolchain versions
         run: |
@@ -51,6 +51,12 @@ jobs:
       # 产物在 deps/build-out/，后续供主 App 链接；本步骤先独立验证编译通过。
       - name: Build iSH ARM64 engine (static libs)
         run: |
+          set -euo pipefail
+          # 只初始化 iSH 引擎实际需要的子模块（跳过 update=none 的 deps/linux）
+          git submodule update --init --depth 1 deps/ish
+          cd deps/ish
+          git submodule update --init --depth 1 deps/libapps deps/libarchive
+          cd "$GITHUB_WORKSPACE"
           chmod +x scripts/build_ish_ios.sh
           ./scripts/build_ish_ios.sh
 
