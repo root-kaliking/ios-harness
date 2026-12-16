@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-15T21:37:51+00:00",
+  "generatedAt": "2026-12-16T13:26:56+00:00",
   "source": "OpenRouter /api/v1/models",
   "sourceURL": "https://openrouter.ai/api/v1/models",
   "currency": "USD",
   "unit": "USD per 1M tokens",
-  "modelCount": 449,
+  "modelCount": 451,
   "rules": [
     {
       "modelPattern": "aion-2.0",
@@ -387,8 +387,8 @@
     },
     {
       "modelPattern": "deepseek-chat",
-      "inputPerMillion": 0.32,
-      "outputPerMillion": 0.89,
+      "inputPerMillion": 0.2574,
+      "outputPerMillion": 1.0287,
       "provider": "deepseek",
       "contextWindow": 163840
     },
@@ -422,8 +422,8 @@
     },
     {
       "modelPattern": "deepseek-pro-latest",
-      "inputPerMillion": 0.55,
-      "outputPerMillion": 2.0,
+      "inputPerMillion": 0.66,
+      "outputPerMillion": 1.98,
       "provider": "~deepseek",
       "contextWindow": 1048576
     },
@@ -499,15 +499,15 @@
     },
     {
       "modelPattern": "deepseek-v4-pro",
-      "inputPerMillion": 0.69304,
-      "outputPerMillion": 1.5369,
+      "inputPerMillion": 0.888188,
+      "outputPerMillion": 1.5082,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
     {
       "modelPattern": "deepseek-v4-pro-0813",
-      "inputPerMillion": 0.55,
-      "outputPerMillion": 2.0,
+      "inputPerMillion": 0.66,
+      "outputPerMillion": 1.98,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
@@ -520,8 +520,8 @@
     },
     {
       "modelPattern": "deepseek-v4.1-flash-1017",
-      "inputPerMillion": 0.036,
-      "outputPerMillion": 0.5,
+      "inputPerMillion": 0.045,
+      "outputPerMillion": 0.25,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
@@ -982,8 +982,8 @@
     },
     {
       "modelPattern": "gemma-4-26b-a4b-it",
-      "inputPerMillion": 0.0765,
-      "outputPerMillion": 0.2295,
+      "inputPerMillion": 0.09,
+      "outputPerMillion": 0.27,
       "provider": "google",
       "contextWindow": 262144
     },
@@ -1080,8 +1080,8 @@
     },
     {
       "modelPattern": "glm-5.1",
-      "inputPerMillion": 0.9394,
-      "outputPerMillion": 2.9524,
+      "inputPerMillion": 1.4,
+      "outputPerMillion": 4.4,
       "provider": "z-ai",
       "contextWindow": 204800
     },
@@ -2011,8 +2011,8 @@
     },
     {
       "modelPattern": "inkling-2-small",
-      "inputPerMillion": 0.3,
-      "outputPerMillion": 1.0,
+      "inputPerMillion": 0.15,
+      "outputPerMillion": 0.5,
       "provider": "thinkingmachines",
       "contextWindow": 1048576
     },
@@ -2220,6 +2220,13 @@
       "contextWindow": 1048576
     },
     {
+      "modelPattern": "lyria-4",
+      "inputPerMillion": 0.0,
+      "outputPerMillion": 0.0,
+      "provider": "google",
+      "contextWindow": 1048576
+    },
+    {
       "modelPattern": "midm-k-3.0-pro",
       "inputPerMillion": 0.2,
       "outputPerMillion": 0.8,
@@ -2277,8 +2284,8 @@
     },
     {
       "modelPattern": "minimax-m3.1-flash",
-      "inputPerMillion": 0.075,
-      "outputPerMillion": 0.3,
+      "inputPerMillion": 0.15,
+      "outputPerMillion": 0.6,
       "provider": "minimax",
       "contextWindow": 1048576
     },
@@ -2440,6 +2447,13 @@
       "modelPattern": "muse-ember",
       "inputPerMillion": 0.1,
       "outputPerMillion": 0.5,
+      "provider": "meta",
+      "contextWindow": 1048576
+    },
+    {
+      "modelPattern": "muse-ember-1.1",
+      "inputPerMillion": 0.07,
+      "outputPerMillion": 0.35,
       "provider": "meta",
       "contextWindow": 1048576
     },
@@ -2760,8 +2774,8 @@
     },
     {
       "modelPattern": "qwen3.5-35b-a3b",
-      "inputPerMillion": 0.14,
-      "outputPerMillion": 1.0,
+      "inputPerMillion": 0.065,
+      "outputPerMillion": 0.75,
       "provider": "qwen",
       "contextWindow": 262144
     },
@@ -2816,8 +2830,8 @@
     },
     {
       "modelPattern": "qwen3.6-35b-a3b",
-      "inputPerMillion": 0.111,
-      "outputPerMillion": 0.835,
+      "inputPerMillion": 0.117,
+      "outputPerMillion": 0.878,
       "provider": "qwen",
       "contextWindow": 262144
     },
@@ -3040,8 +3054,8 @@
     },
     {
       "modelPattern": "solar-mini-4-5",
-      "inputPerMillion": 0.01,
-      "outputPerMillion": 0.04,
+      "inputPerMillion": 0.03,
+      "outputPerMillion": 0.12,
       "provider": "upstage",
       "contextWindow": 524288
     },
