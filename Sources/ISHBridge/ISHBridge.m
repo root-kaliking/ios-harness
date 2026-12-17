@@ -14,6 +14,12 @@
 
 #import "ISHBridge.h"
 
+// iSH 的 fs/fake.h 等内部头要求定义 ISH_INTERNAL 才能引入（bind mount API 在
+// 其中声明）。桥接层作为内核的宿主集成方，视为内部使用者。
+#ifndef ISH_INTERNAL
+#define ISH_INTERNAL 1
+#endif
+
 // iSH 内核 C 接口。头文件由 scripts/build_ish_ios.sh 导出到
 // deps/build-out/include/ish/，构建时 HEADER_SEARCH_PATHS 指向该目录。
 #include "kernel/init.h"
