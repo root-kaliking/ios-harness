@@ -47,27 +47,79 @@ jobs:
           brew install xcodegen ldid ninja llvm libarchive pkg-config
           python3 -m pip install --break-system-packages meson || pip3 install meson
 
-      # 编译 iSH ARM64 引擎为 iOS 静态库（阶段0 已验证可行）。
-      # 产物在 deps/build-out/，后续供主 App 链接；本步骤先独立验证编译通过。
-      - name: Build iSH ARM64 engine (static libs)
+      # 初始化 iSH 子模块（只取实际需要的，跳过 update=none 的 deps/linux）。
+      # 独立成一步，放在缓存恢复之前：即使静态库缓存命中，Obj-C 桥接层的
+      # HEADER_SEARCH_PATHS 仍引用 deps/ish 源码树，故必须保证其存在。
+      # submodule 拉取很快，真正耗时的是下面的 ninja 编译（已缓存）。
+      - name: Init iSH submodules
         run: |
           set -euo pipefail
-          # 只初始化 iSH 引擎实际需要的子模块（跳过 update=none 的 deps/linux）
           git submodule update --init --depth 1 deps/ish
           cd deps/ish
           git submodule update --init --depth 1 deps/libapps deps/libarchive
           cd "$GITHUB_WORKSPACE"
+          echo "ISH_SHA=$(git -C deps/ish rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # 计算缓存键所需的 submodule commit（供下面 cache key 引用）。
+      # iSH 源码或构建脚本任一变化都会使键失效并触发重新编译。
+      - name: Resolve cache keys
+        id: cachekeys
+        run: |
+          echo "ish=${ISH_SHA:-unknown}" >> "$GITHUB_OUTPUT"
+
+      # ---- 缓存 iSH 静态库 + 内核头文件 ----
+      # 产物体积约 1.2MB，编译 97 个 C 对象耗时约 8-10 分钟且易被 runner 取消。
+      # 命中缓存时整步跳过，直接复用 deps/build-out/ 下的库与头文件。
+      - name: Cache iSH static libs
+        id: cache-ish-libs
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps/build-out/lib
+            deps/build-out/include/ish
+          key: ish-libs-${{ runner.os }}-${{ runner.arch }}-${{ steps.cachekeys.outputs.ish }}-${{ hashFiles('scripts/build_ish_ios.sh') }}
+
+      # 编译 iSH ARM64 引擎为 iOS 静态库（仅缓存未命中时）。
+      - name: Build iSH ARM64 engine (static libs)
+        if: steps.cache-ish-libs.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
           chmod +x scripts/build_ish_ios.sh
           ./scripts/build_ish_ios.sh
 
-      # 生成 Alpine fakefs rootfs（供内嵌真 Linux 引擎使用）。
+      # 校验静态库就位（缓存命中或未命中都必须通过），失败则快速暴露问题。
+      - name: Verify iSH static libs
+        run: |
+          set -euo pipefail
+          ls -lh deps/build-out/lib/*.a
+          lipo -info deps/build-out/lib/libish.a
+          test -f deps/build-out/include/ish/kernel/fs.h
+
+      # ---- 缓存 Alpine fakefs rootfs ----
+      # rootfs.tar 约 8MB，生成需 host 编译 fakefsify + 下载 Alpine + 转换。
+      # Alpine 版本固定在脚本内（3.21.0），脚本 hash 覆盖 URL 变化。
+      - name: Cache Alpine fakefs rootfs
+        id: cache-rootfs
+        uses: actions/cache@v4
+        with:
+          path: Sources/ISHApp/Resources/rootfs.tar
+          key: ish-rootfs-v3.21.0-${{ hashFiles('scripts/build_rootfs.sh') }}
+
+      # 生成 Alpine fakefs rootfs（仅缓存未命中时）。
       # host 编译 fakefsify → 下载 Alpine minirootfs aarch64 → 转 fakefs →
       # 打包成 Sources/ISHApp/Resources/rootfs.tar 供 App bundle 使用。
       - name: Build Alpine fakefs rootfs
+        if: steps.cache-rootfs.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           chmod +x scripts/build_rootfs.sh
           ./scripts/build_rootfs.sh
+          ls -lh Sources/ISHApp/Resources/rootfs.tar
+
+      - name: Verify rootfs
+        run: |
+          set -euo pipefail
+          test -f Sources/ISHApp/Resources/rootfs.tar
           ls -lh Sources/ISHApp/Resources/rootfs.tar
 
       # 临时工程配置：在 runner 临时目录生成，不写入仓库。
