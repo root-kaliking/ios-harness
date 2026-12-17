@@ -156,7 +156,7 @@ ISH 的插件是**声明式清单**（`ish-plugin` JSON，纯数据），不含�
 
 - **ISH 内嵌 Linux 引擎（真 Linux）**：把开源项目 [iSH](https://github.com/ish-app/ish) 的 ARM64 内核（`OpenMinis/ish-arm64`）作为静态库**真正内嵌**进 App，让 AI 在一个真实的 Alpine Linux 里操作——可 `apk add python3 / nodejs / npm` 安装任意软件包，支持多进程、shell 管道、后台任务与文件持久化。这是与 DSH 无关的独立实现。
   - **引擎层（GPLv3）**：CI 在 Apple Silicon runner 上把 iSH 内核交叉编译为 iOS 静态库（`libish.a` / `libish_emu.a` / `libfakefs.a`），经 Objective-C 桥接层 `Sources/ISHBridge` 暴露 boot 与 `/bin/sh -c` 执行接口给 SwiftUI。
-  - **根文件系统**：rootfs 为 Alpine minirootfs 3.21 aarch64，CI 用 iSH 的 `fakefsify` 转成 fakefs 格式（`data/` + `meta.db`）后打包进 App（约 3.8 MB）。首次启动解压到 `Documents/.ish-rootfs/`，可写、可 `apk add`、跨会话持久化。
+  - **根文件系统**：rootfs 为 Alpine minirootfs 3.21 aarch64，CI 用 iSH 的 `fakefsify` 转成 fakefs 格式（`data/` + `meta.db`）后以未压缩 tar 打包进 App。首次启动由纯 Swift 解包到 `Documents/.ish-rootfs/`，可写、可 `apk add`、跨会话持久化。含引擎静态库与 rootfs 的 TrollStore IPA 约 7.5 MB。
   - **执行**：设置 →「ISH Linux 引擎」→「Linux 终端」可手动执行（逐行流式输出）；AI 侧需在插件页授权内置「ISH Linux 沙箱」插件后才获得 `linux_exec` 工具。设置页可切换「使用内嵌真 Linux 引擎」，关闭则回退到轻量 WASI 沙箱。破坏性命令（`rm -rf /`、`mkfs`、`dd` 等）被安全策略拒绝。
   - **回退层（MIT/Apache）**：`ishcore.wasm` 是 wasi-sdk 从 C 源码真实编译的 coreutils（`echo/pwd/ls/cat/mkdir/touch/rm/wc/head/date/env/uname/help`），WasmKit WASI Preview 1 运行时提供 POSIX 语义。WASI 无 fork/exec，仅作真引擎不可用时的兜底。
   - **许可变更（重要）**：内嵌 iSH 使分发后的 ISH App **整体遵循 GPLv3**（iSH 为 GPLv3，静态链接的衍生作品须同许可分发）。原 MIT 部分继续保留其声明，见根目录 `LICENSE`（本项目）与 `LICENSE-ISH-GPLv3`（内嵌引擎）。源码中 iSH 子模块位于 `deps/ish`（GPLv3），CI 构建脚本会拉取其源码。TrollStore 侧载分发不受影响，但须遵守 GPLv3 的源码开放义务。
