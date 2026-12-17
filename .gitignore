@@ -8,6 +8,13 @@ examples/wasm-demo/target/wasm32-unknown-unknown/release/**/*
 !examples/wasm-demo/target/wasm32-unknown-unknown/release/*.wasm
 examples/wasm-demo/Cargo.lock
 
+# iSH 引擎编译产物（CI 生成，不入库）
+deps/build-out/
+deps/ish/build-ios/
+deps/ish/build-host/
+deps/ish/cross-ios.ini
+Sources/ISHApp/Resources/rootfs.tar.gz
+
 # 系统文件
 .DS_Store
 *.swp

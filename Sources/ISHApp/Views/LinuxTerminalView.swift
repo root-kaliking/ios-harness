@@ -10,14 +10,16 @@ import SwiftUI
 struct LinuxTerminalView: View {
     @State private var command = ""
     @State private var lines: [TerminalLine] = [
-        TerminalLine(text: "ISH Linux userland (WASI preview1)", kind: .system),
-        TerminalLine(text: "输入 help 查看可用命令。", kind: .system)
+        TerminalLine(text: "ISH Linux · Alpine (内嵌 iSH ARM64 引擎)", kind: .system),
+        TerminalLine(text: "真 Linux 环境，可用 apk 安装 python3 / nodejs / npm。", kind: .system),
+        TerminalLine(text: "输入命令开始，例如：apk add python3", kind: .system)
     ]
     @State private var isRunning = false
     @State private var scrollID = UUID()
+    @State private var engineReady = false
 
-    private let sandbox = LinuxSandboxService.shared
-    private let quickCommands = ["help", "pwd", "ls -la /", "uname", "date", "echo hello"]
+    private let engine = ISHLinuxService.shared
+    private let quickCommands = ["pwd", "ls -la /", "uname -a", "cat /etc/os-release", "apk --version", "python3 --version"]
 
     var body: some View {
         ScrollView {
@@ -25,17 +27,21 @@ struct LinuxTerminalView: View {
                 // 环境状态
                 HStack(spacing: 8) {
                     Image(systemName: "terminal")
-                    Text("Linux 用户态沙箱")
+                    Text("内嵌 Linux 引擎")
                         .font(.headline)
                     Spacer()
                     Circle()
-                        .fill(sandbox.isEnabled ? Color.green : Color.gray)
+                        .fill(engineReady ? Color.green : Color.orange)
                         .frame(width: 8, height: 8)
-                    Text(sandbox.isEnabled ? "运行中" : "已关闭")
+                    Text(engineReady ? "运行中" : "启动中…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .ishGlassCard(tint: .blue)
+                .task {
+                    let ready = await engine.bootIfNeeded()
+                    await MainActor.run { engineReady = ready }
+                }
 
                 // 输出区
                 VStack(alignment: .leading, spacing: 2) {
@@ -105,16 +111,24 @@ struct LinuxTerminalView: View {
         isRunning = true
         Task {
             do {
-                // 终端手动执行视为用户已确认（approved=true）。
-                let result = try await sandbox.execute(command: cmd, approved: true)
-                if !result.stdout.isEmpty {
-                    lines.append(TerminalLine(text: result.stdout, kind: .output))
-                }
-                if !result.stderr.isEmpty {
-                    lines.append(TerminalLine(text: result.stderr, kind: .error))
-                }
-                if result.exitCode != 0 {
-                    lines.append(TerminalLine(text: "[exit \(result.exitCode)]", kind: .error))
+                // 优先用真 iSH 引擎逐行输出；失败回退 WASI 沙箱。
+                if ToolExecutor.useNativeLinuxEngine {
+                    let result = try await engine.executeStreaming(command: cmd) { line, isErr in
+                        Task { @MainActor in
+                            lines.append(TerminalLine(text: line, kind: isErr ? .error : .output))
+                            scrollID = UUID()
+                        }
+                    }
+                    if result.exitCode != 0 {
+                        lines.append(TerminalLine(text: "[exit \(result.exitCode)]", kind: .error))
+                    }
+                } else {
+                    let result = try await LinuxSandboxService.shared.execute(command: cmd, approved: true)
+                    if !result.stdout.isEmpty { lines.append(TerminalLine(text: result.stdout, kind: .output)) }
+                    if !result.stderr.isEmpty { lines.append(TerminalLine(text: result.stderr, kind: .error)) }
+                    if result.exitCode != 0 {
+                        lines.append(TerminalLine(text: "[exit \(result.exitCode)]", kind: .error))
+                    }
                 }
             } catch {
                 lines.append(TerminalLine(text: "错误：\(error.localizedDescription)", kind: .error))

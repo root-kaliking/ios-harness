@@ -170,6 +170,10 @@ struct SettingsView: View {
                 } label: {
                     Label("Linux 终端", systemImage: "terminal")
                 }
+                Toggle("使用内嵌真 Linux 引擎", isOn: Binding(
+                    get: { ToolExecutor.useNativeLinuxEngine },
+                    set: { ToolExecutor.useNativeLinuxEngine = $0 }
+                ))
                 Toggle("启用 Linux 沙箱", isOn: Binding(
                     get: { LinuxSandboxService.shared.isEnabled },
                     set: { LinuxSandboxService.shared.isEnabled = $0 }
@@ -178,8 +182,8 @@ struct SettingsView: View {
                     get: { LinuxSandboxService.shared.writeModeEnabled },
                     set: { LinuxSandboxService.shared.writeModeEnabled = $0 }
                 ))
-            } header: { Text("ISH Linux 沙箱") } footer: {
-                Text("在 App 沙箱内运行真实编译的 Unix 命令（WASI 用户态）。默认只读；开启「允许写操作」后 AI 才能执行 mkdir/touch/rm。AI 需在插件页授权「ISH Linux 沙箱」后才会获得 linux_exec 工具。")
+            } header: { Text("ISH Linux 引擎") } footer: {
+                Text("内嵌 iSH ARM64 内核（Alpine Linux，GPLv3），可 apk add 安装 python3 / nodejs / npm 等任意软件包，支持多进程与持久化。关闭「真引擎」则退回轻量 WASI 沙箱（仅内置 coreutils）。AI 需在插件页授权「ISH Linux 沙箱」才会获得 linux_exec 工具。")
             }
 
             Section {

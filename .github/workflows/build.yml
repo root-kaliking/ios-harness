@@ -40,7 +40,7 @@ jobs:
           uname -m
 
       # 安装打包工具 + iSH 引擎构建工具链
-      # meson/ninja/llvm/libarchive 用于编译 iSH ARM64 静态库；
+      # meson/ninja/llvm/libarchive 用于编译 iSH ARM64 静态库与 host fakefsify；
       # xcodegen/ldid 用于工程生成与 TrollStore 伪签名。
       - name: Install packaging tools
         run: |
@@ -59,6 +59,16 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           chmod +x scripts/build_ish_ios.sh
           ./scripts/build_ish_ios.sh
+
+      # 生成 Alpine fakefs rootfs（供内嵌真 Linux 引擎使用）。
+      # host 编译 fakefsify → 下载 Alpine minirootfs aarch64 → 转 fakefs →
+      # 打包成 Sources/ISHApp/Resources/rootfs.tar.gz 供 App bundle 使用。
+      - name: Build Alpine fakefs rootfs
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build_rootfs.sh
+          ./scripts/build_rootfs.sh
+          ls -lh Sources/ISHApp/Resources/rootfs.tar.gz
 
       # 临时工程配置：在 runner 临时目录生成，不写入仓库。
       # 三个 target 共享 App Group entitlement（Config/App.entitlements 入库）。
@@ -101,8 +111,13 @@ jobs:
                 - path: __WORKSPACE__/Sources/ISHApp
                   excludes:
                     - Resources/ishcore.wasm
+                    - Resources/rootfs.tar.gz
                 - path: __WORKSPACE__/Sources/ISHApp/Resources/ishcore.wasm
                   buildPhase: resources
+                - path: __WORKSPACE__/Sources/ISHApp/Resources/rootfs.tar.gz
+                  buildPhase: resources
+                # 内嵌 iSH ARM64 引擎的 Objective-C 桥接层。
+                - path: __WORKSPACE__/Sources/ISHBridge
               dependencies:
                 - package: MarkdownUI
                 - product: WasmKit
@@ -122,6 +137,33 @@ jobs:
                   # 自定义 Info.plist：含 URL Scheme(ish://)、麦克风/语音识别权限、Scene 配置
                   INFOPLIST_FILE: __WORKSPACE__/Config/App-Info.plist
                   GENERATE_INFOPLIST_FILE: NO
+                  # ---- 内嵌 iSH ARM64 Linux 引擎（GPLv3）----
+                  # Swift 通过桥接头调用 ISHBridge（boot + shell 执行器）。
+                  SWIFT_OBJC_BRIDGING_HEADER: __WORKSPACE__/Sources/ISHBridge/ISHBridge-Bridging-Header.h
+                  CLANG_ENABLE_MODULES: YES
+                  # 内核头文件：build_ish_ios.sh 导出到 deps/build-out/include/ish，
+                  # 部分头直接引用 deps/ish 源码树，故两者都加入搜索路径。
+                  HEADER_SEARCH_PATHS:
+                    - __WORKSPACE__/deps/build-out/include
+                    - __WORKSPACE__/deps/build-out/include/ish
+                    - __WORKSPACE__/deps/ish
+                  LIBRARY_SEARCH_PATHS:
+                    - __WORKSPACE__/deps/build-out/lib
+                  # 静态库 + 系统库。sqlite3 为 iSH fakefs meta.db 需要。
+                  OTHER_LDFLAGS:
+                    - "$(inherited)"
+                    - "-lish"
+                    - "-lish_emu"
+                    - "-lfakefs"
+                    - "-lsqlite3"
+                    - "-lz"
+                    - "-lbz2"
+                    - "-liconv"
+                    - "-lresolv"
+                  # guest 为 ARM64 Alpine；不定义 ISH_LINUX（走 iOS fakefs 分支）。
+                  GCC_PREPROCESSOR_DEFINITIONS:
+                    - "$(inherited)"
+                    - "GUEST_ARM64=1"
             ShareExtension:
               type: app-extension
               platform: iOS

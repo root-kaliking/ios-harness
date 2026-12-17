@@ -75,13 +75,12 @@ enum ToolExecutor {
                 )
                 isError = false
             case .linux:
-                // ISH Linux 用户态沙箱：执行真实编译的 coreutils wasm。
                 // 工具调用约定：arguments.command 为完整命令行（如 "ls -la /"）。
                 let args = parseArguments(call.arguments)
                 guard let command = args["command"] as? String, !command.isEmpty else {
                     throw ToolExecutionError.linux("缺少 command 参数。")
                 }
-                let sandboxResult = try await LinuxSandboxService.shared.execute(command: command)
+                let sandboxResult = try await Self.executeLinux(command: command)
                 result = sandboxResult.modelText
                 isError = !sandboxResult.succeeded
             }
@@ -104,6 +103,40 @@ enum ToolExecutor {
             isError: isError,
             richContent: rich
         )
+    }
+
+    // MARK: - Linux 执行（真 iSH 优先，WASI 回退）
+
+    /// 是否使用内嵌的真 iSH Linux 引擎（默认开启；关闭则退回 WASI 沙箱）。
+    static var useNativeLinuxEngine: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: "ish.linux.useNative") == nil { return true }
+            return UserDefaults.standard.bool(forKey: "ish.linux.useNative")
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "ish.linux.useNative") }
+    }
+
+    /// AI 工具调用的高危命令防护：真引擎拥有 rootfs 写权限，禁止明显的破坏性命令。
+    private static let destructivePatterns: [String] = [
+        "rm -rf /", "mkfs", "dd if=", ":(){", "chmod -r 777 /", "> /dev/sda", "shutdown", "reboot"
+    ]
+
+    private static func executeLinux(command: String) async throws -> LinuxCommandResult {
+        let lowered = command.lowercased()
+        if destructivePatterns.contains(where: { lowered.contains($0) }) {
+            throw ToolExecutionError.linux("命令被安全策略拒绝（疑似破坏性操作）。")
+        }
+
+        if useNativeLinuxEngine {
+            do {
+                return try await ISHLinuxService.shared.execute(command: command)
+            } catch {
+                LogService.shared.warning("真 Linux 引擎失败，回退 WASI：\(error.localizedDescription)", subsystem: "Tool")
+                // 真引擎不可用时回退到 WASI 沙箱，保证功能不中断。
+                return try await LinuxSandboxService.shared.execute(command: command)
+            }
+        }
+        return try await LinuxSandboxService.shared.execute(command: command)
     }
 
     // MARK: - 本地工具注册表

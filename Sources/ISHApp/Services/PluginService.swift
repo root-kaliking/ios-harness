@@ -389,12 +389,12 @@ enum PluginService {
             name: "ISH Linux 沙箱",
             version: "1.0",
             author: "ISH",
-            pluginDescription: "在 App 沙箱内的 Linux 用户态环境中执行真实编译的 Unix 命令（echo/pwd/ls/cat/mkdir/touch/rm/wc/head/date/env/uname）。只读命令在只读模式下可用，写命令需在设置中开启读写模式。默认未授权，请在插件页开启。",
+            pluginDescription: "在 App 沙箱内运行内嵌 iSH ARM64 内核（Alpine Linux，GPLv3）。这是真 Linux：可 apk add 安装 python3/nodejs/npm 等任意软件包，支持多进程、管道与文件持久化。若真引擎不可用会自动退回轻量 WASI 沙箱。默认未授权，请在插件页开启。",
             capabilities: [.linuxTool],
             tools: [
                 ToolDefinition(
                     name: "linux_exec",
-                    toolDescription: "在 ISH Linux 用户态沙箱中执行一条 Unix 命令，返回 stdout/stderr 与退出码。参数 command 为完整命令行。可用命令：echo, pwd, ls [-l] [路径], cat <文件>, wc <文件>, head [-n N] <文件>, date, env, uname, help；写命令（需开启读写模式）：mkdir <目录>, touch <文件>, rm [-r] <路径>。根目录为 /，工作目录为 /home。",
+                    toolDescription: "在真 Linux（Alpine，iSH 内核）中执行一条 shell 命令，返回 stdout/stderr 与退出码。参数 command 为完整命令行，支持管道、重定向、多命令。可用 apk add <包> 安装软件（如 python3、nodejs、npm），再运行 python3 -c、node -e、npm 等。示例：apk add python3 && python3 -c 'print(1+1)'、ls -la /、cat /etc/os-release。工作目录为 /root。注意：破坏性命令会被安全策略拒绝。",
                     source: .linux,
                     parametersSchema: "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"要执行的 Linux 命令，如 ls -l / 或 echo hello\"}},\"required\":[\"command\"]}"
                 )
