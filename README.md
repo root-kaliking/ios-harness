@@ -78,6 +78,8 @@
 
 CI 打包：`.github/workflows/build.yml` 在 macOS runner（`macos-26`，默认 Xcode 26 / iOS 26 SDK）上用 xcodegen 在临时目录生成无签名工程，再用 `xcodebuild archive`（iOS SDK）编译验证并产出裸包，移除 `_CodeSignature` 后用 `ldid -S` 伪签名，打包为不依赖 Apple 证书的 IPA（临时工程不入库）。deployment target 固定 iOS 16，产物同时兼容 TrollStore 与 LiveContainer 两种侧载方式。
 
+**构建缓存**：iSH 静态库（约 1.2 MB，需编译 97 个 C 对象）与 Alpine rootfs（约 8 MB）均由 `actions/cache` 缓存，命中后跳过编译直接复用。缓存键分别绑定 iSH 子模块 commit + 构建脚本 hash、Alpine 版本 + 脚本 hash——源码或脚本变化会自动失效重编。日常提交只需重新编译 SwiftUI 层，CI 时间显著缩短。
+
 > 说明：不使用 `swift build` 验证编译——App 依赖 UIKit（iOS-only），SwiftPM 在 macOS 主机上按 macOS 平台编译会失败；编译验证统一由 `xcodebuild archive` 完成。工程固定 Swift 5 语言模式、关闭 WMO，规避 Xcode 16 下 SwiftUI 重载歧义误报。
 
 **无需 Apple 开发者证书或描述文件，也不需要配置任何 Secrets。** 推送到 `main` 或手动触发 workflow 后，在 Actions 页面下载 `ISH-TrollStore-<sha>` 产物即可。
