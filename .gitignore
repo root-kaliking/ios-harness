@@ -13,7 +13,7 @@ deps/build-out/
 deps/ish/build-ios/
 deps/ish/build-host/
 deps/ish/cross-ios.ini
-Sources/ISHApp/Resources/rootfs.tar.gz
+Sources/ISHApp/Resources/rootfs.tar
 
 # 系统文件
 .DS_Store

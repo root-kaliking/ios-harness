@@ -62,13 +62,13 @@ jobs:
 
       # 生成 Alpine fakefs rootfs（供内嵌真 Linux 引擎使用）。
       # host 编译 fakefsify → 下载 Alpine minirootfs aarch64 → 转 fakefs →
-      # 打包成 Sources/ISHApp/Resources/rootfs.tar.gz 供 App bundle 使用。
+      # 打包成 Sources/ISHApp/Resources/rootfs.tar 供 App bundle 使用。
       - name: Build Alpine fakefs rootfs
         run: |
           set -euo pipefail
           chmod +x scripts/build_rootfs.sh
           ./scripts/build_rootfs.sh
-          ls -lh Sources/ISHApp/Resources/rootfs.tar.gz
+          ls -lh Sources/ISHApp/Resources/rootfs.tar
 
       # 临时工程配置：在 runner 临时目录生成，不写入仓库。
       # 三个 target 共享 App Group entitlement（Config/App.entitlements 入库）。
@@ -111,10 +111,10 @@ jobs:
                 - path: __WORKSPACE__/Sources/ISHApp
                   excludes:
                     - Resources/ishcore.wasm
-                    - Resources/rootfs.tar.gz
+                    - Resources/rootfs.tar
                 - path: __WORKSPACE__/Sources/ISHApp/Resources/ishcore.wasm
                   buildPhase: resources
-                - path: __WORKSPACE__/Sources/ISHApp/Resources/rootfs.tar.gz
+                - path: __WORKSPACE__/Sources/ISHApp/Resources/rootfs.tar
                   buildPhase: resources
                 # 内嵌 iSH ARM64 引擎的 Objective-C 桥接层。
                 - path: __WORKSPACE__/Sources/ISHBridge

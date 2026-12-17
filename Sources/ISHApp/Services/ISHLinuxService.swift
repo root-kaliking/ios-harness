@@ -15,7 +15,6 @@
 //  这是"真 Linux"路径：可 apk add python3/nodejs/npm、可多进程、可持久化。
 
 import Foundation
-import Compression
 
 // MARK: - 引擎错误
 
@@ -29,7 +28,7 @@ enum ISHLinuxError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .rootfsNotFound:
-            return "找不到内嵌 Linux 根文件系统（rootfs.tar.gz）。"
+            return "找不到内嵌 Linux 根文件系统（rootfs.tar）。"
         case .rootfsPrepareFailed(let d):
             return "Linux 根文件系统准备失败：\(d)"
         case .bootFailed(let code):
@@ -83,7 +82,7 @@ final class ISHLinuxService {
         return root
     }
 
-    /// 准备 rootfs：若尚未导入，则从 App bundle 里的 rootfs.tar.gz 解压到可写目录。
+    /// 准备 rootfs：若尚未导入，则从 App bundle 里的 rootfs.tar 解包到可写目录。
     /// fakefs 目录结构为 <rootfs>/{data/,meta.db}；解压后传给内核的是其 data/ 子目录。
     private func prepareRootFSIfNeeded() throws -> String {
         let root = try ensureRootFSDirectory()
@@ -97,10 +96,10 @@ final class ISHLinuxService {
             && isDir.boolValue
 
         if !ready {
-            guard let archive = Bundle.main.url(forResource: "rootfs", withExtension: "tar.gz") else {
+            guard let archive = Bundle.main.url(forResource: "rootfs", withExtension: "tar") else {
                 throw ISHLinuxError.rootfsNotFound
             }
-            try Self.extractTarGz(archive, to: root)
+            try Self.extractTar(archive, to: root)
             LogService.shared.info("已导入内嵌 Linux rootfs", subsystem: "ISH")
         }
 
@@ -108,11 +107,11 @@ final class ISHLinuxService {
         // 开发预览兜底：SwiftPM 可执行目标下 Bundle.main 可能不含资源。
         if !FileManager.default.fileExists(atPath: metaDB.path) {
             let candidates = [
-                FileManager.default.currentDirectoryPath + "/Sources/ISHApp/Resources/rootfs.tar.gz",
-                "/workspace/ios-harness/Sources/ISHApp/Resources/rootfs.tar.gz"
+                FileManager.default.currentDirectoryPath + "/Sources/ISHApp/Resources/rootfs.tar",
+                "/workspace/ios-harness/Sources/ISHApp/Resources/rootfs.tar"
             ]
             for path in candidates where FileManager.default.fileExists(atPath: path) {
-                if (try? Self.extractTarGz(URL(fileURLWithPath: path), to: root)) != nil {
+                if (try? Self.extractTar(URL(fileURLWithPath: path), to: root)) != nil {
                     LogService.shared.info("已导入 Linux rootfs（DEBUG 本地兜底）", subsystem: "ISH")
                     break
                 }
@@ -134,34 +133,17 @@ final class ISHLinuxService {
         return value
     }
 
-    /// 纯 Swift 解压 tar.gz：用系统 Compression 框架做 gzip 解压，再解析 tar 头。
-    /// 不依赖 /usr/bin/tar（TrollStore 环境不保证存在），也不引入 libarchive。
-    private static func extractTarGz(_ archive: URL, to destination: URL) throws {
+    /// 纯 Swift 解包未压缩 tar（CI 已把 fakefs rootfs 打成裸 tar，避免依赖
+    /// iOS 上不可靠的 /usr/bin/tar、gzip 命令行或 libarchive）。
+    private static func extractTar(_ archive: URL, to destination: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)
-
-        let compressed = try Data(contentsOf: archive)
-        let decompressed = try gunzip(compressed)
-        try extractTar(decompressed, to: destination)
-    }
-
-    /// 用 Compression 框架的 gzip 解压。
-    private static func gunzip(_ data: Data) throws -> Data {
-        var output = Data()
-        let filter = try OutputFilter(.decompress, using: .gzip) { chunk in
-            output.append(chunk)
-        }
-        try data.withUnsafeBytes { raw in
-            if let base = raw.baseAddress {
-                try filter.write(base, count: data.count)
-            }
-        }
-        try filter.finalize()
-        return output
+        let data = try Data(contentsOf: archive)
+        try parseTar(data, to: destination)
     }
 
     /// 解析 ustar tar 流：512 字节头 + 八进制 size，支持普通文件/目录/符号链接。
-    private static func extractTar(_ data: Data, to destination: URL) throws {
+    private static func parseTar(_ data: Data, to destination: URL) throws {
         let fm = FileManager.default
         var offset = 0
         let blockSize = 512

@@ -6,10 +6,10 @@
 #   1) 用 host clang + brew libarchive 编译 iSH 的 fakefsify 工具（host 可执行）；
 #   2) 下载 Alpine minirootfs aarch64 tar.gz；
 #   3) fakefsify 把 tar.gz 转成 fakefs 格式（data/ + meta.db）；
-#   4) 打成 rootfs.tar.gz 供 App bundle 使用（Swift 侧纯 Swift 解压）。
+#   4) 打成未压缩 rootfs.tar 供 App bundle 使用（Swift 侧纯 Swift 解包 tar）。
 #
 # 输出：
-#   Sources/ISHApp/Resources/rootfs.tar.gz
+#   Sources/ISHApp/Resources/rootfs.tar
 #
 # 说明：fakefs 是 iSH 为 iOS 设计的文件系统（符号链接/权限/设备节点存 SQLite，
 # 文件内容存 data/ 目录），规避 iOS APFS 沙箱限制。Alpine rootfs 必须转成此格式
@@ -21,7 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ISH_DIR="$ROOT/deps/ish"
 HOST_BUILD="$ISH_DIR/build-host"
-OUT="$ROOT/Sources/ISHApp/Resources/rootfs.tar.gz"
+OUT="$ROOT/Sources/ISHApp/Resources/rootfs.tar"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -76,10 +76,12 @@ log "converting to fakefs format..."
 [ -f "$WORK/fakefs/meta.db" ] || { echo "fakefs missing meta.db" >&2; exit 1; }
 [ -x "$WORK/fakefs/data/bin/sh" ] || log "WARNING: /bin/sh not executable in data/ (fakefs 权限存于 meta.db，通常无妨)"
 
-# --- 4. 打包（在 fakefs 目录内，使解压后直接得到 data/ 与 meta.db）---
-log "packaging rootfs.tar.gz..."
+# --- 4. 打包未压缩 tar（在 fakefs 目录内，解包后直接得到 data/ 与 meta.db）---
+# 用裸 tar 而非 tar.gz：Swift 侧纯 Swift 解析 tar，避免在 iOS 上解 gzip
+# （Compression 框架 gzip API 在部分 SDK 不可用，且无 /usr/bin/gzip）。
+log "packaging rootfs.tar (uncompressed)..."
 mkdir -p "$(dirname "$OUT")"
-( cd "$WORK/fakefs" && tar -czf "$OUT" data meta.db )
+( cd "$WORK/fakefs" && tar -cf "$OUT" data meta.db )
 
 log "=== done ==="
 ls -lh "$OUT"

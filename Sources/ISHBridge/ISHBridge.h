@@ -48,13 +48,15 @@ typedef void (^ISHCommandCompletion)(ISHCommandResult *result);
 /// 用 fakefs rootfs 目录引导内核（幂等，重复调用只 boot 一次）。
 /// @param rootFSPath fakefs 根目录（其中包含 data/ 子目录与 meta.db）。
 /// @return 0 成功；负数或内核错误码表示失败。
-+ (int)bootWithRootFSPath:(NSString *)rootFSPath;
++ (int)bootWithRootFSPath:(NSString *)rootFSPath
+    NS_SWIFT_NAME(boot(withRootFSPath:));
 
 /// 把宿主沙箱里的一个目录 bind mount 到 guest 的某个路径（需先 boot）。
 /// @param guestPath guest 内路径，如 @"/mnt/work"。
 /// @param hostPath 宿主绝对路径（App 沙箱内）。
 /// @param readOnly 是否只读。
-+ (int)bindMountGuestPath:(NSString *)guestPath hostPath:(NSString *)hostPath readOnly:(BOOL)readOnly;
++ (int)bindMountGuestPath:(NSString *)guestPath hostPath:(NSString *)hostPath readOnly:(BOOL)readOnly
+    NS_SWIFT_NAME(bindMount(guestPath:hostPath:readOnly:));
 
 /// 取消 bind mount。
 + (int)unmountGuestPath:(NSString *)guestPath;
@@ -63,16 +65,18 @@ typedef void (^ISHCommandCompletion)(ISHCommandResult *result);
 /// @return guest PID（>0）或负数错误码。
 + (int)executeCommand:(NSString *)command
          lineCallback:(nullable ISHLineCallback)lineCallback
-           completion:(nullable ISHCommandCompletion)completion;
+           completion:(nullable ISHCommandCompletion)completion
+    NS_SWIFT_NAME(executeCommand(_:lineCallback:completion:));
 
 /// 同步执行并最多等待 timeout 秒（0 表示不等待）。返回 nil 表示启动失败。
-+ (nullable ISHCommandResult *)executeCommandSync:(NSString *)command timeout:(NSTimeInterval)timeout;
++ (nullable ISHCommandResult *)executeCommandSync:(NSString *)command timeout:(NSTimeInterval)timeout
+    NS_SWIFT_NAME(executeCommandSync(_:timeout:));
 
 /// 向 guest 进程发信号。
 + (BOOL)killProcess:(int)pid signal:(int)signal;
 
 /// 内核/引擎版本串（用于设置页展示）。
-+ (NSString *)engineVersion;
++ (NSString *)engineVersion NS_SWIFT_NAME(engineVersion());
 
 @end
 
