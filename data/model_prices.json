@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-22T08:50:23+00:00",
+  "generatedAt": "2026-12-23T08:45:20+00:00",
   "source": "OpenRouter /api/v1/models",
   "sourceURL": "https://openrouter.ai/api/v1/models",
   "currency": "USD",
@@ -260,6 +260,13 @@
       "contextWindow": 1000000
     },
     {
+      "modelPattern": "claude-opus-5.6:batch",
+      "inputPerMillion": 2.0,
+      "outputPerMillion": 10.0,
+      "provider": "anthropic",
+      "contextWindow": 1000000
+    },
+    {
       "modelPattern": "claude-opus-5:batch",
       "inputPerMillion": 2.5,
       "outputPerMillion": 12.5,
@@ -319,6 +326,13 @@
       "modelPattern": "claude-sonnet-5.6",
       "inputPerMillion": 2.0,
       "outputPerMillion": 10.0,
+      "provider": "anthropic",
+      "contextWindow": 1000000
+    },
+    {
+      "modelPattern": "claude-sonnet-5.6:batch",
+      "inputPerMillion": 1.0,
+      "outputPerMillion": 5.0,
       "provider": "anthropic",
       "contextWindow": 1000000
     },
@@ -422,8 +436,8 @@
     },
     {
       "modelPattern": "deepseek-flash-latest",
-      "inputPerMillion": 0.034,
-      "outputPerMillion": 0.46,
+      "inputPerMillion": 0.019,
+      "outputPerMillion": 0.13,
       "provider": "~deepseek",
       "contextWindow": 1048576
     },
@@ -555,15 +569,15 @@
     },
     {
       "modelPattern": "deepseek-v4.1-flash-1214",
-      "inputPerMillion": 0.034,
-      "outputPerMillion": 0.46,
+      "inputPerMillion": 0.019,
+      "outputPerMillion": 0.13,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
     {
       "modelPattern": "deepseek-v4.1-flash-1214:batch",
-      "inputPerMillion": 0.045,
-      "outputPerMillion": 0.194,
+      "inputPerMillion": 0.035,
+      "outputPerMillion": 0.133,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
@@ -604,8 +618,8 @@
     },
     {
       "modelPattern": "ergo-1.0:batch",
-      "inputPerMillion": 0.475,
-      "outputPerMillion": 1.437,
+      "inputPerMillion": 0.448,
+      "outputPerMillion": 1.357,
       "provider": "amazon",
       "contextWindow": 1048576
     },
@@ -967,6 +981,13 @@
       "contextWindow": 131072
     },
     {
+      "modelPattern": "gemini-nano-banana-3:batch",
+      "inputPerMillion": 0.75,
+      "outputPerMillion": 3.75,
+      "provider": "google",
+      "contextWindow": 131072
+    },
+    {
       "modelPattern": "gemini-neon-latest",
       "inputPerMillion": 3.0,
       "outputPerMillion": 15.0,
@@ -1129,8 +1150,8 @@
     },
     {
       "modelPattern": "glm-5.3-flash",
-      "inputPerMillion": 0.11,
-      "outputPerMillion": 0.6,
+      "inputPerMillion": 0.075,
+      "outputPerMillion": 0.25,
       "provider": "z-ai",
       "contextWindow": 1048576
     },
@@ -1199,8 +1220,8 @@
     },
     {
       "modelPattern": "glm-flash-latest",
-      "inputPerMillion": 0.11,
-      "outputPerMillion": 0.6,
+      "inputPerMillion": 0.075,
+      "outputPerMillion": 0.25,
       "provider": "~z-ai",
       "contextWindow": 1048576
     },
@@ -1549,8 +1570,8 @@
     },
     {
       "modelPattern": "gpt-5.6-sol",
-      "inputPerMillion": 5.0,
-      "outputPerMillion": 30.0,
+      "inputPerMillion": 5.5,
+      "outputPerMillion": 33.0,
       "provider": "openai",
       "contextWindow": 1050000
     },
@@ -1989,13 +2010,6 @@
       "contextWindow": 500000
     },
     {
-      "modelPattern": "hermes-4-405b",
-      "inputPerMillion": 1.0,
-      "outputPerMillion": 3.0,
-      "provider": "nousresearch",
-      "contextWindow": 131072
-    },
-    {
       "modelPattern": "hy-mt2-1.8b",
       "inputPerMillion": 0.044,
       "outputPerMillion": 0.177,
@@ -2039,8 +2053,8 @@
     },
     {
       "modelPattern": "inkling-2-mini",
-      "inputPerMillion": 0.02475,
-      "outputPerMillion": 0.099,
+      "inputPerMillion": 0.06,
+      "outputPerMillion": 0.24,
       "provider": "thinkingmachines",
       "contextWindow": 1048576
     },
@@ -2123,8 +2137,8 @@
     },
     {
       "modelPattern": "kimi-k3.1-pro",
-      "inputPerMillion": 0.2298,
-      "outputPerMillion": 8.991,
+      "inputPerMillion": 0.3,
+      "outputPerMillion": 8.0,
       "provider": "moonshotai",
       "contextWindow": 1048576
     },
@@ -2172,8 +2186,8 @@
     },
     {
       "modelPattern": "kimi-pro-latest",
-      "inputPerMillion": 0.2298,
-      "outputPerMillion": 8.991,
+      "inputPerMillion": 0.3,
+      "outputPerMillion": 8.0,
       "provider": "~moonshotai",
       "contextWindow": 1048576
     },
@@ -2203,13 +2217,6 @@
       "inputPerMillion": 0.08,
       "outputPerMillion": 0.2,
       "provider": "liquid",
-      "contextWindow": 262144
-    },
-    {
-      "modelPattern": "ling-3.0-flash",
-      "inputPerMillion": 0.021,
-      "outputPerMillion": 0.063,
-      "provider": "inclusionai",
       "contextWindow": 262144
     },
     {
@@ -2612,13 +2619,6 @@
       "contextWindow": 4096
     },
     {
-      "modelPattern": "nemotron-3-nano-30b-a3b",
-      "inputPerMillion": 0.06,
-      "outputPerMillion": 0.24,
-      "provider": "nvidia",
-      "contextWindow": 262144
-    },
-    {
       "modelPattern": "nemotron-3-super-120b-a12b",
       "inputPerMillion": 0.075,
       "outputPerMillion": 0.4,
@@ -2816,7 +2816,7 @@
     },
     {
       "modelPattern": "qwen3-next-80b-a3b-instruct",
-      "inputPerMillion": 0.1,
+      "inputPerMillion": 0.09,
       "outputPerMillion": 1.1,
       "provider": "qwen",
       "contextWindow": 262144
@@ -2865,8 +2865,8 @@
     },
     {
       "modelPattern": "qwen3.5-35b-a3b",
-      "inputPerMillion": 0.065,
-      "outputPerMillion": 0.75,
+      "inputPerMillion": 0.15,
+      "outputPerMillion": 1.0,
       "provider": "qwen",
       "contextWindow": 262144
     },
