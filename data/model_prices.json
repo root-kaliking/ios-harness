@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-27T08:46:46+00:00",
+  "generatedAt": "2026-12-28T09:46:03+00:00",
   "source": "OpenRouter /api/v1/models",
   "sourceURL": "https://openrouter.ai/api/v1/models",
   "currency": "USD",
@@ -583,8 +583,8 @@
     },
     {
       "modelPattern": "deepseek-v4.1-flash-1214:batch",
-      "inputPerMillion": 0.02,
-      "outputPerMillion": 0.119,
+      "inputPerMillion": 0.023,
+      "outputPerMillion": 0.135,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
@@ -604,8 +604,8 @@
     },
     {
       "modelPattern": "dolphin-mistral-24b-venice-edition",
-      "inputPerMillion": 0.1,
-      "outputPerMillion": 0.45,
+      "inputPerMillion": 0.2,
+      "outputPerMillion": 0.9,
       "provider": "cognitivecomputations",
       "contextWindow": 128000
     },
@@ -625,8 +625,8 @@
     },
     {
       "modelPattern": "ergo-1.0:batch",
-      "inputPerMillion": 0.485,
-      "outputPerMillion": 1.466,
+      "inputPerMillion": 0.5,
+      "outputPerMillion": 1.337,
       "provider": "amazon",
       "contextWindow": 1048576
     },
@@ -1052,8 +1052,8 @@
     },
     {
       "modelPattern": "gemma-4-26b-a4b-it",
-      "inputPerMillion": 0.05625,
-      "outputPerMillion": 0.16875,
+      "inputPerMillion": 0.075,
+      "outputPerMillion": 0.225,
       "provider": "google",
       "contextWindow": 262144
     },
@@ -1066,8 +1066,8 @@
     },
     {
       "modelPattern": "gemma-4-31b-it",
-      "inputPerMillion": 0.2,
-      "outputPerMillion": 0.4,
+      "inputPerMillion": 0.069,
+      "outputPerMillion": 0.116,
       "provider": "google",
       "contextWindow": 262144
     },
@@ -2235,8 +2235,8 @@
     },
     {
       "modelPattern": "ling-3.1-flash",
-      "inputPerMillion": 0.075,
-      "outputPerMillion": 0.225,
+      "inputPerMillion": 0.4,
+      "outputPerMillion": 1.2,
       "provider": "inclusionai",
       "contextWindow": 1048576
     },
@@ -2662,8 +2662,8 @@
     },
     {
       "modelPattern": "nemotron-3.5-lightning",
-      "inputPerMillion": 0.025,
-      "outputPerMillion": 0.1,
+      "inputPerMillion": 0.05,
+      "outputPerMillion": 0.16,
       "provider": "nvidia",
       "contextWindow": 262144
     },
@@ -3026,8 +3026,8 @@
     },
     {
       "modelPattern": "qwen3.8-27b",
-      "inputPerMillion": 0.04,
-      "outputPerMillion": 2.3,
+      "inputPerMillion": 0.06,
+      "outputPerMillion": 1.96,
       "provider": "qwen",
       "contextWindow": 1024000
     },
