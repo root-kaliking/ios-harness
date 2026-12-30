@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-29T09:29:25+00:00",
+  "generatedAt": "2026-12-30T09:17:21+00:00",
   "source": "OpenRouter /api/v1/models",
   "sourceURL": "https://openrouter.ai/api/v1/models",
   "currency": "USD",
@@ -429,8 +429,8 @@
     },
     {
       "modelPattern": "deepseek-flash-latest",
-      "inputPerMillion": 0.015,
-      "outputPerMillion": 0.06,
+      "inputPerMillion": 0.3,
+      "outputPerMillion": 1.2,
       "provider": "~deepseek",
       "contextWindow": 1048576
     },
@@ -527,8 +527,8 @@
     },
     {
       "modelPattern": "deepseek-v4-pro",
-      "inputPerMillion": 0.89,
-      "outputPerMillion": 1.5069,
+      "inputPerMillion": 0.9,
+      "outputPerMillion": 1.7,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
@@ -569,15 +569,15 @@
     },
     {
       "modelPattern": "deepseek-v4.1-flash-1214",
-      "inputPerMillion": 0.015,
-      "outputPerMillion": 0.06,
+      "inputPerMillion": 0.3,
+      "outputPerMillion": 1.2,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
     {
       "modelPattern": "deepseek-v4.1-flash-1214:batch",
-      "inputPerMillion": 0.038,
-      "outputPerMillion": 0.135,
+      "inputPerMillion": 0.05,
+      "outputPerMillion": 0.15,
       "provider": "deepseek",
       "contextWindow": 1048576
     },
@@ -618,8 +618,8 @@
     },
     {
       "modelPattern": "ergo-1.0:batch",
-      "inputPerMillion": 0.5,
-      "outputPerMillion": 1.337,
+      "inputPerMillion": 0.496,
+      "outputPerMillion": 1.451,
       "provider": "amazon",
       "contextWindow": 1048576
     },
@@ -1031,8 +1031,8 @@
     },
     {
       "modelPattern": "gemma-4-31b-it",
-      "inputPerMillion": 0.083,
-      "outputPerMillion": 0.139,
+      "inputPerMillion": 0.064,
+      "outputPerMillion": 0.108,
       "provider": "google",
       "contextWindow": 262144
     },
@@ -1108,15 +1108,15 @@
     },
     {
       "modelPattern": "glm-5.2",
-      "inputPerMillion": 0.62,
-      "outputPerMillion": 2.42,
+      "inputPerMillion": 0.065,
+      "outputPerMillion": 5.2,
       "provider": "z-ai",
       "contextWindow": 1048576
     },
     {
       "modelPattern": "glm-5.3",
-      "inputPerMillion": 0.45,
-      "outputPerMillion": 2.0,
+      "inputPerMillion": 0.0774,
+      "outputPerMillion": 1.554,
       "provider": "z-ai",
       "contextWindow": 1048576
     },
@@ -2018,8 +2018,8 @@
     },
     {
       "modelPattern": "hy4-flash",
-      "inputPerMillion": 0.035,
-      "outputPerMillion": 0.1405,
+      "inputPerMillion": 0.05,
+      "outputPerMillion": 0.2,
       "provider": "tencent",
       "contextWindow": 1048576
     },
@@ -3047,8 +3047,8 @@
     },
     {
       "modelPattern": "qwen4-35b-a3b",
-      "inputPerMillion": 0.02,
-      "outputPerMillion": 0.15,
+      "inputPerMillion": 0.06,
+      "outputPerMillion": 0.36,
       "provider": "qwen",
       "contextWindow": 1048576
     },
