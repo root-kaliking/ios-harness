@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-01T09:43:43+00:00",
+  "generatedAt": "2027-01-02T09:04:59+00:00",
   "source": "OpenRouter /api/v1/models",
   "sourceURL": "https://openrouter.ai/api/v1/models",
   "currency": "USD",
   "unit": "USD per 1M tokens",
-  "modelCount": 466,
+  "modelCount": 468,
   "rules": [
     {
       "modelPattern": "aion-2.0",
@@ -1003,8 +1003,8 @@
     },
     {
       "modelPattern": "gemma-4-26b-a4b-it",
-      "inputPerMillion": 0.0455,
-      "outputPerMillion": 0.221,
+      "inputPerMillion": 0.032878,
+      "outputPerMillion": 0.120553,
       "provider": "google",
       "contextWindow": 262144
     },
@@ -1080,8 +1080,8 @@
     },
     {
       "modelPattern": "glm-5.1",
-      "inputPerMillion": 1.95,
-      "outputPerMillion": 6.2,
+      "inputPerMillion": 1.19,
+      "outputPerMillion": 3.74,
       "provider": "z-ai",
       "contextWindow": 204800
     },
@@ -2228,8 +2228,8 @@
     },
     {
       "modelPattern": "llama-3.1-8b-instruct",
-      "inputPerMillion": 0.02,
-      "outputPerMillion": 0.04,
+      "inputPerMillion": 0.05,
+      "outputPerMillion": 0.08,
       "provider": "meta-llama",
       "contextWindow": 131072
     },
@@ -2396,15 +2396,15 @@
     },
     {
       "modelPattern": "mistral-5-flash",
-      "inputPerMillion": 0.084,
-      "outputPerMillion": 0.24,
+      "inputPerMillion": 0.168,
+      "outputPerMillion": 0.48,
       "provider": "mistralai",
       "contextWindow": 1048576
     },
     {
       "modelPattern": "mistral-5-nano",
-      "inputPerMillion": 0.042,
-      "outputPerMillion": 0.12,
+      "inputPerMillion": 0.084,
+      "outputPerMillion": 0.24,
       "provider": "mistralai",
       "contextWindow": 1048576
     },
@@ -2781,8 +2781,8 @@
     },
     {
       "modelPattern": "qwen3-coder-30b-a3b-instruct",
-      "inputPerMillion": 0.07,
-      "outputPerMillion": 0.28,
+      "inputPerMillion": 0.15,
+      "outputPerMillion": 0.6,
       "provider": "qwen",
       "contextWindow": 262144
     },
@@ -3095,6 +3095,13 @@
       "contextWindow": 131072
     },
     {
+      "modelPattern": "river-1-base",
+      "inputPerMillion": 0.5,
+      "outputPerMillion": 2.5,
+      "provider": "river",
+      "contextWindow": 1048576
+    },
+    {
       "modelPattern": "sakana-namazu",
       "inputPerMillion": 1.9,
       "outputPerMillion": 6.0,
@@ -3147,6 +3154,13 @@
       "modelPattern": "solar-mini-4-5",
       "inputPerMillion": 0.03,
       "outputPerMillion": 0.12,
+      "provider": "upstage",
+      "contextWindow": 524288
+    },
+    {
+      "modelPattern": "solar-mini4",
+      "inputPerMillion": 0.05,
+      "outputPerMillion": 0.2,
       "provider": "upstage",
       "contextWindow": 524288
     },
